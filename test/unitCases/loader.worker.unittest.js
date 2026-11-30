@@ -200,8 +200,8 @@ describe("loader.worker", () => {
 
 	it("bridges resolve, getResolve, loadModule, importModule and exec", async () => {
 		const { context } = createContext({
-			resolve: () => RESOURCE,
-			getResolve: () => RESOURCE,
+			resolve: () => [null, RESOURCE, ["/resolved/file.js"], [], []],
+			getResolve: () => [null, RESOURCE, [], ["/resolved"], ["/resolved/x"]],
 			loadModule: () => [new Uint8Array(Buffer.from("loaded")), undefined],
 			importModule: () => "imported"
 		});
@@ -213,6 +213,9 @@ describe("loader.worker", () => {
 		);
 
 		expect(firstValue(result)).toBe("true:true:loaded:imported:42");
+		expect(result.fileDependencies).toContain("/resolved/file.js");
+		expect(result.contextDependencies).toContain("/resolved");
+		expect(result.missingDependencies).toContain("/resolved/x");
 	});
 
 	it("rejects resolve, loadModule and importModule bridges", async () => {
@@ -292,7 +295,7 @@ describe("loader.worker", () => {
 
 	it("provides the context utilities, hash and path helpers", async () => {
 		const { context } = createContext({
-			getResolve: () => RESOURCE,
+			getResolve: () => [null, RESOURCE, [], [], []],
 			importModule: () => "value"
 		});
 		const result = await runLoaders(

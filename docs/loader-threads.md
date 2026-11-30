@@ -25,7 +25,7 @@ module.exports = {
 
 - `experiments.threads` must be on; otherwise the rule flag is ignored and the chain runs on the main thread.
 - `threads: true` on a matching rule runs the module's whole loader chain in a worker; a later matching rule can override it with `threads: false`.
-- Loader jobs run on the same threads as `compiler.worker`, so `experiments.threads.max` limits both.
+- Loader jobs run on the same threads as `compiler.worker`, so `experiments.threads.max` limits both. Compilers in one process share one pool, which grows to the largest `max` any of them asks for: `max` is not a per-compiler cap.
 
 ## Why the whole chain
 
@@ -76,7 +76,7 @@ thread-loader is a pitch loader: it borrows `loader-runner`'s pitch/normal order
 - `createSource` and source-map handling
 - `ModuleBuildError` wrapping
 
-The worker reads the resource, runs the chain, and returns:
+The worker runs the chain, reading the resource only when no pitch answered and from the path the pitch phase left, and returns:
 
 - the loader result array
 - `cacheable`
@@ -90,8 +90,8 @@ While a loader job runs, the worker may send `rpc` messages:
 
 | Method         | Main-side call               |
 | -------------- | ---------------------------- |
-| `resolve`      | `loaderContext.resolve`      |
-| `getResolve`   | `loaderContext.getResolve`   |
+| `resolve`      | the module's resolver        |
+| `getResolve`   | the module's resolver        |
 | `loadModule`   | `loaderContext.loadModule`   |
 | `importModule` | `loaderContext.importModule` |
 | `readResource` | `hooks.readResource`         |
@@ -102,12 +102,14 @@ While a loader job runs, the worker may send `rpc` messages:
 
 `emitWarning`, `emitError`, `getLogger` and `logger` do not wait for a result. The rest do.
 
+A resolve sends back the file, context and missing dependencies it recorded, failed lookups included, and the worker adds them to its own loader context before the loader goes on. `getDependencies()` sees them and `clearDependencies()` drops them, as on the main thread.
+
 ## Process model
 
 - `worker_threads`, not child processes.
 - While a loader job has `loadModule` or `importModule` in flight, other modules in the same compilation run their loaders on the main thread. This avoids a worker waiting on a build that waits on a worker, and lowers parallelism during nested builds.
 - A native addon or a loader that changes process-global state is outside the guarantee; such loaders should stay on the main thread or use the external thread-loader package.
-- A worker crash rejects the module build with the worker id and exit code.
+- A worker that exits mid-job does not fail the build: the pool retries the job on a fresh thread and, once its retries run out, runs it on the main thread (see [worker-pool.md](./worker-pool.md)). A loader error is different: it is the module's result and fails the build, as on the main thread.
 
 ## Cache
 
