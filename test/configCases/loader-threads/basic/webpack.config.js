@@ -14,6 +14,14 @@ module.exports = {
 		}
 	},
 	plugins: [
+		{
+			apply(compiler) {
+				// The loader reads `this._compilation`, which logs an info; keep it off stderr
+				compiler.hooks.infrastructureLog.tap("QuietLoaderThreads", (origin) =>
+					origin === "webpack.LoaderThreads" ? true : undefined
+				);
+			}
+		},
 		new LoaderOptionsPlugin({
 			test: /value\.js$/,
 			minimize: true

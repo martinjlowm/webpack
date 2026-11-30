@@ -13,7 +13,7 @@ const {
  * Connects a client to a server the way a thread reaches the main thread: a
  * structured clone each way, so nothing passes by reference.
  * @param {{ module: EXPECTED_OBJECT, compilation: EXPECTED_OBJECT, compiler: EXPECTED_OBJECT }} roots the main-thread objects
- * @returns {{ remote: { module: EXPECTED_ANY, compilation: EXPECTED_ANY, compiler: EXPECTED_ANY }, unsupported: Error[], ops: RemoteOp[] }} the proxies, what they reported and what they sent
+ * @returns {{ remote: { module: EXPECTED_ANY, compilation: EXPECTED_ANY, compiler: EXPECTED_ANY }, unsupported: Error[], ops: RemoteOp[], internals: string[] }} the proxies, what they reported, what they sent and the internals read
  */
 const connect = (roots) => {
 	// Plain stand-ins for webpack's objects: the server only reads and writes keys
@@ -26,6 +26,8 @@ const connect = (roots) => {
 	const unsupported = [];
 	/** @type {RemoteOp[]} */
 	const ops = [];
+	/** @type {string[]} */
+	const internals = [];
 	const remote = createRemoteClient(
 		(op) => {
 			ops.push(op);
@@ -33,12 +35,30 @@ const connect = (roots) => {
 				v8.serialize(server(v8.deserialize(v8.serialize(op))))
 			);
 		},
-		(error) => unsupported.push(error)
+		(error) => unsupported.push(error),
+		(api) => internals.push(api)
 	);
-	return { remote, unsupported, ops };
+	return { remote, unsupported, ops, internals };
 };
 
 describe("loaderRemote", () => {
+	it("reports the webpack internals a loader reads, by root key", () => {
+		const { remote, internals } = connect({
+			module: { buildMeta: { a: 1 } },
+			compilation: { outputOptions: { hashFunction: "md4" } },
+			compiler: {}
+		});
+
+		void remote.module.buildMeta.a;
+		void remote.compilation.outputOptions.hashFunction;
+		void remote.compiler[Symbol.iterator];
+		// Only the keys read on a root: deeper reads are part of the same access
+		expect(internals).toEqual([
+			"_module.buildMeta",
+			"_compilation.outputOptions"
+		]);
+	});
+
 	it("reads, writes and deletes through to the main-thread object", () => {
 		const module = { resource: "/a.js", buildMeta: { a: 1 }, flags: [1, 2] };
 		const { remote } = connect({ module, compilation: {}, compiler: {} });
