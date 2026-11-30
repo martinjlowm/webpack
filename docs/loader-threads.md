@@ -126,14 +126,13 @@ A resolve sends back the file, context and missing dependencies it recorded, fai
 
 ## Files
 
-| File                             | Holds                                            |
-| -------------------------------- | ------------------------------------------------ |
-| `lib/loaders/loaderLocalJob.js`  | main-thread execution, the default path          |
-| `lib/loaders/loaderThreadJob.js` | main-thread dispatch and RPC bridge              |
-| `lib/loaders/loader.worker.js`   | `loader-runner` + the worker-side loader context |
-| `lib/worker/WorkerChild.js`      | RPC context and job dispatch                     |
-| `lib/worker/WorkerPool.js`       | loader jobs beside plain calls                   |
-| `lib/module/NormalModule.js`     | rule flag, `_doBuild` dispatch, cache key        |
+| File                             | Holds                                                      |
+| -------------------------------- | ---------------------------------------------------------- |
+| `lib/loaders/loaderThreadJob.js` | main-thread dispatch and RPC bridge                        |
+| `lib/loaders/loader.worker.js`   | `loader-runner` + the worker-side loader context           |
+| `lib/worker/WorkerChild.js`      | RPC context and job dispatch                               |
+| `lib/worker/WorkerPool.js`       | loader jobs beside plain calls                             |
+| `lib/module/NormalModule.js`     | rule flag, `_doBuild` dispatch, cache key, main-thread run |
 
 ## Tests
 
