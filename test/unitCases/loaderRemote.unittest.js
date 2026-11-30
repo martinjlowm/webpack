@@ -157,11 +157,11 @@ describe("loaderRemote", () => {
 		expect(ops.slice(before).map((op) => op[0])).toEqual(["get", "apply"]);
 		warnings.splice(0, 1);
 		expect(compilation.warnings).toEqual(["b", "c"]);
-		expect(() =>
-			warnings.sort((/** @type {string} */ a, /** @type {string} */ b) =>
-				b.localeCompare(a)
-			)
-		).toThrow(/Passing a function/);
+		// A comparator stays on the thread: `sort` runs as the generic built-in
+		warnings.sort((/** @type {string} */ a, /** @type {string} */ b) =>
+			b.localeCompare(a)
+		);
+		expect(compilation.warnings).toEqual(["c", "b"]);
 	});
 
 	it("reports a class instance passed to the main thread", () => {
