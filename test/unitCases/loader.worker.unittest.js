@@ -56,7 +56,8 @@ const createData = (overrides = {}) => ({
 const createContext = (handlers = {}) => {
 	/** @type {[string, unknown[]][]} */
 	const calls = [];
-	const remote = createRemoteServer({
+	// Plain stand-ins for webpack's objects: the server only reads and writes keys
+	const roots = {
 		module: { buildMeta: {} },
 		compilation: {
 			getPath: (
@@ -65,7 +66,12 @@ const createContext = (handlers = {}) => {
 			) => (data.chunk ? filename.replace("[name]", data.chunk.name) : filename)
 		},
 		compiler: { hooks: { done: { tap: () => {} } } }
-	});
+	};
+	const remote = createRemoteServer(
+		/** @type {Parameters<typeof createRemoteServer>[0]} */ (
+			/** @type {unknown} */ (roots)
+		)
+	);
 	return {
 		context: {
 			workerId: 7,

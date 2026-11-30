@@ -16,7 +16,12 @@ const {
  * @returns {{ remote: { module: EXPECTED_ANY, compilation: EXPECTED_ANY, compiler: EXPECTED_ANY }, unsupported: Error[], ops: RemoteOp[] }} the proxies, what they reported and what they sent
  */
 const connect = (roots) => {
-	const server = createRemoteServer(roots);
+	// Plain stand-ins for webpack's objects: the server only reads and writes keys
+	const server = createRemoteServer(
+		/** @type {Parameters<typeof createRemoteServer>[0]} */ (
+			/** @type {unknown} */ (roots)
+		)
+	);
 	/** @type {Error[]} */
 	const unsupported = [];
 	/** @type {RemoteOp[]} */
