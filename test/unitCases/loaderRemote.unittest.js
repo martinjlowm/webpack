@@ -60,6 +60,13 @@ describe("loaderRemote", () => {
 			 */
 			isShared(value) {
 				return value === shared;
+			},
+			/**
+			 * @param {{ inner: unknown, list: unknown[] }} value data holding handles
+			 * @returns {boolean} whether both hold the shared object
+			 */
+			holdsShared(value) {
+				return value.inner === shared && value.list[0] === shared;
 			}
 		};
 		const { remote } = connect({ module: {}, compilation, compiler: {} });
@@ -68,7 +75,10 @@ describe("loaderRemote", () => {
 		expect(remote.compilation.isShared(remote.compilation.shared)).toBe(true);
 		// A proxy nested in data a loader passes travels as a handle too
 		expect(
-			remote.compilation.isShared({ inner: remote.compilation.shared }.inner)
+			remote.compilation.holdsShared({
+				inner: remote.compilation.shared,
+				list: [remote.compilation.shared]
+			})
 		).toBe(true);
 	});
 
@@ -134,6 +144,52 @@ describe("loaderRemote", () => {
 		expect(typeof remote.compilation.getPath).toBe("function");
 		const entry = new remote.compilation.Entry("main");
 		expect(entry.name).toBe("main");
+	});
+
+	it("runs array mutators on the main thread as one call", () => {
+		const compilation = { warnings: ["a"] };
+		const { remote, ops } = connect({ module: {}, compilation, compiler: {} });
+		const warnings = remote.compilation.warnings;
+		const before = ops.length;
+
+		expect(warnings.push("b", "c")).toBe(3);
+		// One read of `push`, one call: no length read and write another job could interleave with
+		expect(ops.slice(before).map((op) => op[0])).toEqual(["get", "apply"]);
+		warnings.splice(0, 1);
+		expect(compilation.warnings).toEqual(["b", "c"]);
+		expect(() =>
+			warnings.sort((/** @type {string} */ a, /** @type {string} */ b) =>
+				b.localeCompare(a)
+			)
+		).toThrow(/Passing a function/);
+	});
+
+	it("reports a class instance passed to the main thread", () => {
+		class Source {
+			buffer() {
+				return Buffer.from("x");
+			}
+		}
+		const compilation = {
+			/**
+			 * @param {unknown} source a source
+			 * @returns {unknown} the source
+			 */
+			emit(source) {
+				return source;
+			}
+		};
+		const { remote, unsupported } = connect({
+			module: {},
+			compilation,
+			compiler: {}
+		});
+
+		expect(() => remote.compilation.emit(new Source())).toThrow(
+			/Passing a class instance/
+		);
+		expect(unsupported).toHaveLength(1);
+		expect(remote.compilation.emit(new Date(0)).getTime()).toBe(0);
 	});
 
 	it("copies buffers, dates and regexps instead of handing out handles", () => {

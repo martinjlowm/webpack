@@ -750,6 +750,18 @@ describe("WorkerPool", () => {
 				"TypeError",
 				"sync rpc"
 			]);
+			// An answer the main thread cannot serialize still wakes the thread, with the error
+			expect(
+				await pool.runJob(TARGET, "rpcSyncThrow", [], {
+					// Deliberately not cloneable
+					rpc: /** @type {import("../../lib/worker/WorkerPool").RpcHandler} */ (
+						/** @type {unknown} */ (() => () => {})
+					)
+				})
+			).toEqual([
+				expect.any(String),
+				expect.stringMatching(/could not be cloned|can not be cloned/)
+			]);
 			await pool.end();
 		});
 
