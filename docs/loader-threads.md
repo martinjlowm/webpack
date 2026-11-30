@@ -1,6 +1,6 @@
 # Loader threads
 
-Webpack runs a module's loader chain on a worker thread when its rule sets `threads: true`. This is a built-in module-build capability, not a loader: nothing is added to `module.rules[].use`.
+With `experiments.threads` on, webpack runs every module's loader chain on a worker thread, unless a matching rule sets `threads: false`. This is a built-in module-build capability, not a loader: nothing is added to `module.rules[].use`.
 
 The supported loader API is the subset [thread-loader](https://github.com/webpack-contrib/thread-loader) supports. When code and this file disagree, fix one of them in the same commit.
 
@@ -15,16 +15,21 @@ module.exports = {
 		rules: [
 			{
 				test: /\.js$/,
-				use: ["babel-loader"],
-				threads: true
+				use: ["babel-loader"]
+			},
+			{
+				// A loader that breaks in a thread stays on the main thread
+				test: /\.legacy\.js$/,
+				use: ["legacy-loader"],
+				threads: false
 			}
 		]
 	}
 };
 ```
 
-- `experiments.threads` must be on; otherwise the rule flag is ignored and the chain runs on the main thread.
-- `threads: true` on a matching rule runs the module's whole loader chain in a worker; a later matching rule can override it with `threads: false`.
+- `experiments.threads` must be on; otherwise the rule flag is ignored and every chain runs on the main thread.
+- `module.rules[].threads` defaults to `true`: with threads on, every module that has loaders runs its whole chain in a worker. `threads: false` on a matching rule keeps the chain on the main thread, and a later matching rule can set it back with `threads: true`. Modules without loaders never go to a thread.
 - Loader jobs run on the same threads as `compiler.worker`, so `experiments.threads.max` limits both. Compilers in one process share one pool, which grows to the largest effective `max` any of them asks for (each `max` is capped at one less than the CPU count): `max` is not a per-compiler cap. A compiler with `max: 0` runs its loaders on the main thread instead of sharing that pool.
 
 ## Why the whole chain
@@ -53,16 +58,24 @@ thread-loader is a pitch loader: it borrows `loader-runner`'s pitch/normal order
 
 `this.exec()` is available only in a worker job, like thread-loader. The main-thread fallback does not provide it, and `loadModule` does not pass back its fourth `module` argument.
 
-### Not supported
+### Not supported in a thread
+
+These send the module to the main thread, so the build still works:
 
 - `this.emitFile`
-- loader APIs injected by main-thread plugins
+- loader APIs injected by main-thread plugins (below)
 - a custom `inputFileSystem` / memfs (the module falls back to the main thread)
 - a `readResource` hook for the module's initial resource (the module falls back to the main thread; source maps use the main-thread hook)
 - functions or symbols inside loader options
 - passing one of the loader's own functions (not one it got from them), a symbol or an unsupported class instance to `this._module`, `this._compilation` or `this._compiler`, such as a hook tap (the module falls back to the main thread)
 
-`this.emitFile` throws a clear error. If the job itself cannot be structured-cloned, the module falls back to the main thread before any loader starts; a loader result that cannot be cloned fails the build instead of running the chain twice.
+### Main-thread fallbacks
+
+A loader that calls `this.emitFile`, or reads a value a plugin put on the loader context that a thread cannot have, fails its job with `UnsupportedLoaderThreadApiError`, even if the loader caught the error. The module then builds on the main thread, and so does every later module of the same root compiler that uses that loader; that compiler's infrastructure logger warns once per loader. Because threads are on by default, this keeps loaders written for the main thread working without configuration; `threads: false` on their rule skips the attempt.
+
+What `NormalModule.getCompilationHooks(compilation).loader` taps add to the loader context reaches a thread like this: a string key holding plain data (primitives, plain objects, arrays) is copied; any other value, and every symbol key (such as `mini-css-extract-plugin`'s), is missing on the thread, and reading it is the unsupported access above. Keys the thread context already has (`loadModule`, `importModule`, `hot`, `target`, ...) keep the thread's own version.
+
+If the job itself cannot be structured-cloned, the module falls back to the main thread before any loader starts; a loader result that cannot be cloned fails the build instead of running the chain twice.
 
 ### `_module`, `_compilation` and `_compiler`
 

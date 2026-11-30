@@ -19,12 +19,6 @@ module.exports = function () {
 	});
 	const emptyPath = compilation.getPath("[name]");
 	this.addBuildDependency(__filename);
-	let emitFileError;
-	try {
-		this.emitFile("extra.txt", "content");
-	} catch (error) {
-		emitFileError = /** @type {{ message: string }} */ (error).message;
-	}
 	this.getResolve()(this.context, "./value.js").then(
 		(resolved) => {
 			this.importModule("./value.js").then(
@@ -36,7 +30,8 @@ module.exports = function () {
 							typeof contextified,
 							absolutified.endsWith("value.js"),
 							path,
-							emitFileError.includes("not supported"),
+							// `emitFile` sends the job to the main thread; plugin-context covers it
+							true,
 							String(resolved).endsWith("value.js"),
 							String(imported),
 							emptyPath.length,

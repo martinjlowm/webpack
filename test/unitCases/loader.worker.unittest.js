@@ -36,6 +36,7 @@ const createData = (overrides = {}) => ({
 	minimize: false,
 	rootContext: FIXTURE,
 	hot: false,
+	plugin: { values: {}, names: [], symbols: [] },
 	compilation: {
 		outputOptions: {
 			hashFunction: "md4",
@@ -360,6 +361,79 @@ describe("loader.worker", () => {
 		expect(error.loaderThreadUnsupported).toBe(true);
 		expect(error.loader).toBe(path.join(FIXTURE, "tap-hook.js"));
 		expect(error.message).toMatch(/Passing a function to webpack's objects/);
+	});
+
+	it("copies plain data plugins added and keeps the thread's own keys", async () => {
+		const { context } = createContext();
+		/**
+		 * @param {string} read the key to read
+		 * @returns {Promise<string>} the loader's output
+		 */
+		const run = async (read) =>
+			String(
+				firstValue(
+					await runLoaders(
+						context,
+						createData({
+							plugin: {
+								values: { pluginData: { value: 42 }, mode: "other" },
+								names: [],
+								symbols: []
+							},
+							loaders: [
+								{
+									loader: path.join(FIXTURE, "plugin-context.js"),
+									options: { read }
+								}
+							]
+						})
+					)
+				)
+			);
+
+		expect(await run("pluginData")).toMatch(/:\{"value":42\}$/);
+		// The thread's own value wins over a plugin's copy
+		expect(await run("mode")).toMatch(/:"development"$/);
+	});
+
+	it("fails the job when a loader reads what a plugin added that a thread cannot have", async () => {
+		const { context } = createContext();
+		/**
+		 * @param {string} read the key to read
+		 * @returns {Promise<Error & { loaderThreadUnsupported?: boolean, loader?: string }>} the job's error
+		 */
+		const fail = (read) =>
+			runLoaders(
+				context,
+				createData({
+					plugin: {
+						values: {},
+						names: ["pluginFn"],
+						symbols: ["plugin-api"]
+					},
+					loaders: [
+						{
+							loader: path.join(FIXTURE, "plugin-context.js"),
+							options: { read }
+						}
+					]
+				})
+			).then(
+				() => {
+					throw new Error("expected the job to fail");
+				},
+				(err) => err
+			);
+
+		const fn = await fail("pluginFn");
+		expect(fn.loaderThreadUnsupported).toBe(true);
+		expect(fn.loader).toBe(path.join(FIXTURE, "plugin-context.js"));
+		expect(fn.message).toMatch(
+			/`this\.pluginFn` \(added to the loader context by a plugin\)/
+		);
+		const symbol = await fail("symbol");
+		expect(symbol.loaderThreadUnsupported).toBe(true);
+		expect(symbol.message).toMatch(/`this\[Symbol\(plugin-api\)\]`/);
 	});
 
 	it("rejects options that are neither JSON nor a query string", async () => {

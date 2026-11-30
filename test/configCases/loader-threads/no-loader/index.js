@@ -1,5 +1,5 @@
 const value = require("./value");
 
-it("runs a module with no loaders in a worker", () => {
+it("builds a module with no loaders on the main thread", () => {
 	expect(value).toBe(1);
 });
