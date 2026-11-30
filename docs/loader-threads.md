@@ -47,7 +47,7 @@ thread-loader is a pitch loader: it borrows `loader-runner`'s pitch/normal order
 - `this.utils.createHash()`
 - `this.resourcePath` / `resourceQuery` / `resourceFragment`
 - `this.mode` / `target` / `minimize` / `sourceMap` / `rootContext` / `environment` / `hot`
-- `this._compilation` / `this._compiler` snapshots
+- `this._module` / `this._compilation` / `this._compiler`: the real objects, through synchronous proxies (below)
 - `this.options.context`
 - `this.webpack === true`
 
@@ -60,11 +60,19 @@ thread-loader is a pitch loader: it borrows `loader-runner`'s pitch/normal order
 - a custom `inputFileSystem` / memfs (the module falls back to the main thread)
 - a `readResource` hook for the module's initial resource (the module falls back to the main thread; source maps use the main-thread hook)
 - functions or symbols inside loader options
-- the full `this._compilation` / `this._compiler`
-- `compilation.hooks.assetPath` rewrites, and path placeholders the snapshot does not carry; `this._compilation.getPath` covers the common name/hash/contenthash forms
-- `this._module`
+- passing a function to `this._module`, `this._compilation` or `this._compiler`, such as a hook tap (the module falls back to the main thread)
 
 `this.emitFile` throws a clear error. If the job itself cannot be structured-cloned, the module falls back to the main thread before any loader starts; a loader result that cannot be cloned fails the build instead of running the chain twice.
+
+### `_module`, `_compilation` and `_compiler`
+
+They are proxies for the real main-thread objects, not copies, so a loader reads and writes them as on the main thread. For example, `ts-loader` writes `this._module.buildMeta.tsLoaderFileVersion` and needs no `happyPackMode`.
+
+- Every property read, write, `in`, `delete`, key listing or method call is one synchronous call to the main thread. The thread blocks on a `SharedArrayBuffer` (`Atomics.wait`) until the main thread writes the answer there; see `callMainSync` in [worker-pool.md](./worker-pool.md).
+- Objects, arrays and functions come back as handles, so writes reach the real object and `===` holds. Buffers, dates and regexps come back as copies.
+- Generic built-ins (`Array.prototype.map`, `Object.prototype.hasOwnProperty`, `Function.prototype.call`, ...) run on the thread, so a callback passed to them stays there. `Array.isArray`, spreading and `JSON.stringify` work.
+- A loader that passes a function or a symbol to these objects, such as `compilation.hooks.x.tap(fn)`, cannot work across threads: the main thread would call back into a thread that is blocked. The job then fails with `UnsupportedLoaderThreadApiError`, even if the loader caught the error, and the module builds on the main thread. So does every later module that uses that loader, and the infrastructure logger warns once per loader.
+- Each access costs a round trip, so a loader that reads many fields runs slower than on the main thread. Calls the main thread already made, such as `emitWarning`, are not undone when the module falls back.
 
 ## Main thread
 

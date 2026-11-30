@@ -169,6 +169,25 @@ module.exports.rpcNoWaitOk = (context) => {
 
 module.exports.rpcThrow = (context) => context.callMain("rpcError", []);
 
+module.exports.rpcSync = (context, a, b) => {
+	// Synchronous: no await between the calls
+	const sum = context.callMainSync("add", [a, b]);
+	return [sum, context.callMainSync("add", [sum, 1])];
+};
+
+module.exports.rpcSyncLarge = (context, size) =>
+	context.callMainSync("large", [size]).length;
+
+module.exports.rpcSyncThrow = (context) => {
+	try {
+		context.callMainSync("rpcError", []);
+	} catch (error) {
+		return [error.name, error.message];
+	}
+	return "no error";
+};
+
+
 module.exports.rpcPending = (context) => {
 	context.callMain("never", []).catch(() => {});
 	return "pending";

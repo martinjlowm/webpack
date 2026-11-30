@@ -2,6 +2,8 @@
 
 const path = require("path");
 const { runLoaders } = require("../../lib/loaders/loader.worker");
+const v8 = require("v8");
+const { createRemoteServer } = require("../../lib/loaders/loaderRemote");
 const { decodeError } = require("../../lib/worker/protocol");
 
 const FIXTURE = path.resolve(__dirname, "../fixtures/loader-worker");
@@ -34,7 +36,6 @@ const createData = (overrides = {}) => ({
 	minimize: false,
 	rootContext: FIXTURE,
 	hot: false,
-	compiler: { options: { plugins: [] } },
 	compilation: {
 		outputOptions: {
 			hashFunction: "md4",
@@ -43,8 +44,7 @@ const createData = (overrides = {}) => ({
 		},
 		options: { devtool: false },
 		hash: "hash",
-		fullHash: "hash",
-		getPath: (filename) => String(filename)
+		fullHash: "hash"
 	},
 	...overrides
 });
@@ -56,6 +56,16 @@ const createData = (overrides = {}) => ({
 const createContext = (handlers = {}) => {
 	/** @type {[string, unknown[]][]} */
 	const calls = [];
+	const remote = createRemoteServer({
+		module: { buildMeta: {} },
+		compilation: {
+			getPath: (
+				/** @type {string} */ filename,
+				/** @type {{ chunk?: { name: string } }} */ data = {}
+			) => (data.chunk ? filename.replace("[name]", data.chunk.name) : filename)
+		},
+		compiler: { hooks: { done: { tap: () => {} } } }
+	});
 	return {
 		context: {
 			workerId: 7,
@@ -69,6 +79,19 @@ const createContext = (handlers = {}) => {
 			},
 			callMainNoWait: (method, args) => {
 				calls.push([method, args]);
+			},
+			// The real proxy round trip, minus the thread: a structured clone each way
+			callMainSync: (method, args) => {
+				if (method !== "remote") {
+					throw new Error(`unexpected synchronous main call: ${method}`);
+				}
+				const op =
+					/** @type {import("../../lib/loaders/loaderRemote").RemoteOp} */ (
+						v8.deserialize(v8.serialize(args[0]))
+					);
+				return /** @type {CloneableValue} */ (
+					v8.deserialize(v8.serialize(remote(op)))
+				);
 			}
 		},
 		calls
@@ -313,6 +336,24 @@ describe("loader.worker", () => {
 		expect(result.buildDependencies).toContain(
 			path.join(FIXTURE, "context.js")
 		);
+	});
+
+	it("rejects a job whose loader passes a function to webpack's objects", async () => {
+		const { context } = createContext();
+		const error =
+			/** @type {Error & { loaderThreadUnsupported?: boolean, loader?: string }} */ (
+				await runLoaders(
+					context,
+					createData({
+						loaders: [
+							{ loader: path.join(FIXTURE, "tap-hook.js"), options: undefined }
+						]
+					})
+				).catch((err) => err)
+			);
+		expect(error.loaderThreadUnsupported).toBe(true);
+		expect(error.loader).toBe(path.join(FIXTURE, "tap-hook.js"));
+		expect(error.message).toMatch(/Passing a function to webpack's objects/);
 	});
 
 	it("rejects options that are neither JSON nor a query string", async () => {

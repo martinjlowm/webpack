@@ -190,6 +190,7 @@ Messages are arrays; the first element is a numeric tag, following jest-worker's
 | `1` | thread → main | error        | `[1, id, ...error]`                       |
 | `2` | thread → main | `preloaded`  | `[2, id, ok, ...error?]`                  |
 | `3` | thread → main | `rpc`        | `[3, jobId, callId, method, args]`        |
+| `4` | thread → main | `rpc-sync`   | `[4, jobId, buffer, method, args]`        |
 
 `callId` is `0` for a fire-and-forget RPC. `error` is `[constructorName, message, stack, fields?]`.
 
@@ -201,6 +202,7 @@ Ordering rules:
 - The child requires modules on first use; a `job` does not wait for `preloaded`.
 - A job whose response cannot be posted falls back to an error response carrying the clone failure.
 - A loader job (`rpc: true`) may send `rpc` messages; the main thread answers with `rpc-result` with tag `4`.
+- A loader job may also call `context.callMainSync(method, args)`, for APIs a caller reads synchronously. The thread sends `rpc-sync` with a `SharedArrayBuffer` and blocks in `Atomics.wait`, because its event loop cannot receive a message while it waits. The main thread runs the handler, writes the `v8.serialize`d `[ok, ...valueOrError]` after the buffer's 8-byte header (state, byte length) and calls `Atomics.notify`. An answer larger than the buffer (64 KiB at first) sets the state to "too large" with its size; the thread then sends `rpc-sync` with a buffer of that size and a `null` method, and the main thread writes the answer it kept. Every path writes an answer, so the thread never waits forever. A synchronous handler must not wait on another job of the pool, and does not count the call as blocked: the thread cannot run anything while it waits. Inline, `callMainSync` calls the handler directly and rejects one that answers with a promise.
 
 ## Scheduling
 

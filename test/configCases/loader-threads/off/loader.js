@@ -1,9 +1,11 @@
 "use strict";
 
+const onPoolThread = require("../../../helpers/onPoolThread");
+
 /** @type {import("../../../../").LoaderDefinition<{ value: number }>} */
 module.exports = function () {
 	// The worker context carries a compiler snapshot; the main thread has the full one.
-	const ranInWorker = !this._compiler || this._compiler.hooks === undefined;
+	const ranInWorker = onPoolThread();
 
 	if (ranInWorker) {
 		throw new Error("loader should run on the main thread when threads are off");

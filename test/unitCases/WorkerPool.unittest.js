@@ -721,6 +721,57 @@ describe("WorkerPool", () => {
 			await pool.end();
 		});
 
+		it("answers synchronous RPC calls while the thread blocks", async () => {
+			const pool = createThreadPool({ max: 1 });
+			/** @type {import("../../lib/worker/WorkerPool").RpcHandler} */
+			const rpc = (method, args) => {
+				if (method === "add") {
+					return (
+						/** @type {number} */ (args[0]) + /** @type {number} */ (args[1])
+					);
+				}
+				if (method === "large") {
+					return "x".repeat(/** @type {number} */ (args[0]));
+				}
+				throw new TypeError("sync rpc");
+			};
+
+			expect(await pool.runJob(TARGET, "rpcSync", [2, 3], { rpc })).toEqual([
+				5, 6
+			]);
+			// Larger than the first buffer: the thread asks again with a larger one
+			expect(
+				await pool.runJob(TARGET, "rpcSyncLarge", [200 * 1024], { rpc })
+			).toBe(200 * 1024);
+			expect(await pool.runJob(TARGET, "rpcSync", [1, 1], { rpc })).toEqual([
+				2, 3
+			]);
+			expect(await pool.runJob(TARGET, "rpcSyncThrow", [], { rpc })).toEqual([
+				"TypeError",
+				"sync rpc"
+			]);
+			await pool.end();
+		});
+
+		it("answers synchronous RPC calls inline", async () => {
+			const pool = createPool({ max: 0 });
+			expect(
+				await pool.runJob(TARGET, "rpcSync", [2, 3], {
+					rpc: (method, args) =>
+						/** @type {number} */ (args[0]) + /** @type {number} */ (args[1])
+				})
+			).toEqual([5, 6]);
+			expect(
+				await pool.runJob(TARGET, "rpcSyncThrow", [], {
+					rpc: async () => 1
+				})
+			).toEqual([
+				"Error",
+				"The synchronous main-thread call rpcError answered with a promise"
+			]);
+			await pool.end();
+		});
+
 		it("decodes an error without writing a getter-only message", () => {
 			class MessageGetterError extends Error {
 				constructor() {
