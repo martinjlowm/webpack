@@ -1,6 +1,8 @@
 "use strict";
 
-/** @type {import("webpack").Configuration} */
+/** @import { Configuration } from "webpack" */
+
+/** @type {Configuration} */
 const config = {
 	// mode: "development" || "production",
 	output: {
@@ -19,8 +21,7 @@ const config = {
 		chunkIds: "deterministic" // To keep filename consistent between different modes (for example building only)
 	},
 	experiments: {
-		asyncWebAssembly: true,
-		topLevelAwait: true
+		asyncWebAssembly: true
 	}
 };
 

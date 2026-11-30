@@ -22,8 +22,19 @@ const {
 	ENUMERATED_KEYWORDS,
 	REWRITABLE_ATTRIBUTES
 } = require("../../lib/html/data");
-const { SourceProcessor: HtmlSourceProcessor } = require("../../lib/html/syntax");
-const { A, Field, Namespace, NodeType, _attributeList, _namespaceOf, decodeEntities, parseHtml } = require("../../lib/html/syntax-parser");
+const {
+	SourceProcessor: HtmlSourceProcessor
+} = require("../../lib/html/syntax");
+const {
+	A,
+	Field,
+	Namespace,
+	NodeType,
+	_attributeList,
+	_namespaceOf,
+	decodeEntities,
+	parseHtml
+} = require("../../lib/html/syntax-parser");
 const expectNoDeprecations = require("../helpers/expectNoDeprecations");
 const launchBrowser = require("../helpers/launchBrowser");
 
@@ -33,7 +44,9 @@ const launchBrowser = require("../helpers/launchBrowser");
 const ENGINES = new Set(["chrome", "firefox", "webkit"]);
 const LISTED = String(process.env.EQUIVALENCE_BROWSER).split(",");
 const LISTED_ENGINE =
-	LISTED[(require("../helpers/testParts").currentPart()[0] - 1) % LISTED.length];
+	LISTED[
+		(require("../helpers/testParts").currentPart()[0] - 1) % LISTED.length
+	];
 const ENGINE = ENGINES.has(LISTED_ENGINE) ? LISTED_ENGINE : "chrome";
 
 // Media is emulated on Chromium only, the engine the filed defects were
@@ -79,15 +92,9 @@ const forEngine = (filed) =>
 		})
 	);
 
-// No script runs in a frame and nothing reaches the network, so a page renders
-// the same every time it is loaded; eval is for the suite's own page functions.
-const PAGE_POLICY =
-	"default-src 'none'; script-src 'unsafe-eval'; style-src 'unsafe-inline' data:; img-src data:; font-src data:; media-src data:";
-const POLICED_PAGE = `<!doctype html><html><head><meta http-equiv="Content-Security-Policy" content="${PAGE_POLICY}"></head><body></body></html>`;
-
 // What neither a width nor a frame's color scheme reaches, set by media
 // emulation where the engine offers it; each runs only over the pairs naming it.
-/** @type {{ label: string, named: RegExp, apply: (page: import("playwright-core").Page, on: boolean) => Promise<void> }[]} */
+/** @type {{ label: string, named: RegExp, apply: (page: Page, on: boolean) => Promise<void> }[]} */
 const EMULATIONS = EMULATES_MEDIA
 	? [
 			{
@@ -99,15 +106,23 @@ const EMULATIONS = EMULATES_MEDIA
 	: [];
 
 const {
+	CSS_OPT_INS,
+	CSS_OPT_IN_RELAX,
+	HTML_OPT_INS,
+	HTML_OPT_IN_RELAX,
+	POLICED_PAGE,
+	RENDER_WIDTHS,
 	benchmarkDocuments,
 	benchmarkStylesheets,
 	buildCorpus,
 	cascadeLines,
 	compareRenders,
 	compareStyles,
+	facetDifference,
 	installHelpers,
 	numericallyEqual
 } = require("../helpers/syntaxEquivalence");
+const { claimInPart, isInPart } = require("../helpers/testParts");
 const {
 	WPT,
 	browserCorpus,
@@ -119,12 +134,14 @@ const {
 	readDocument
 } = require("../helpers/wptCorpus");
 
-/** @import { Fixture, PageHelpers, Relaxation, StylePair } from "../helpers/syntaxEquivalence" */
+/** @import { Fixture, PageHelpers, Relaxation, StylePair, RenderPair, RenderReport } from "../helpers/syntaxEquivalence.js" */
+/** @import { Page, Browser } from "playwright-core" */
+/** @import { MutableToken } from "../../lib/css/syntax-tokenizer.js" */
 
 /**
  * Every pair whose stylesheets style some element differently, on a page with
  * the helpers installed — at the default media, then under each emulation.
- * @param {import("playwright-core").Page} page the page
+ * @param {Page} page the page
  * @param {StylePair[]} pairs the pairs
  * @param {string[]=} types element types every pair nests in each other
  * @returns {Promise<{ name: string, why: string }[]>} what moved, per pair
@@ -155,7 +172,9 @@ const styleDifferences = async (page, pairs, types = []) => {
 				}
 				out.push({
 					name: report.name,
-					why: `${emulation === undefined ? "" : `${emulation.label} `}${lines.join("; ")}`
+					why: `${
+						emulation === undefined ? "" : `${emulation.label} `
+					}${lines.join("; ")}`
 				});
 			}
 		}
@@ -176,6 +195,14 @@ const PAGE_DOCUMENTS = 500;
 // in milliseconds, so this is orders above what any needs — generous enough never
 // to fail a slow runner, small enough that every hanging file is named in one run.
 const FILE_TIMEOUT = 180000;
+/**
+ * What one stylesheet's CSSOM comparison gets: a file's timeout per megabyte it
+ * holds, since a framework-sized sheet compares rule by rule in each engine.
+ * @param {{ raw: string }} fixture the stylesheet
+ * @returns {number} its timeout in milliseconds
+ */
+const sheetTimeout = (fixture) =>
+	FILE_TIMEOUT * Math.max(1, Math.ceil(fixture.raw.length / 1e6));
 // One declaration, bounded here rather than by jest — which is what lets the
 // page be replaced before the next one runs. A declaration costs a
 // millisecond, so this is three orders above what it needs.
@@ -203,7 +230,10 @@ const FILED_CONFIG_HTML_DEFECTS = new Map([
 ]);
 
 const FILED_BENCHMARK_CSS_DEFECTS = new Map([
-	["UIkit 3", "firefox only: not a printer defect — `rgba(255, 255, 255, 0.7)` prints as `#ffffffb3` (lightningcss writes the same), whose alpha is 179/255. Blink stores alpha in a byte either way, while Gecko keeps 0.702 and its `::placeholder` mix lands one byte from the source's 0.378"],
+	[
+		"UIkit 3",
+		"firefox only: not a printer defect — `rgba(255, 255, 255, 0.7)` prints as `#ffffffb3` (lightningcss writes the same), whose alpha is 179/255. Blink stores alpha in a byte either way, while Gecko keeps 0.702 and its `::placeholder` mix lands one byte from the source's 0.378"
+	]
 ]);
 
 const FILED_BENCHMARK_HTML_DEFECTS = new Map();
@@ -253,15 +283,33 @@ const FILED_COLOR_REWRITES = new Map();
 // Enumerated values the printer lower-cases that one engine does not read
 // case-insensitively, keyed as the check reports them.
 const FILED_ENUMERATED_FOLDS = new Map([
-	['img fetchpriority=high: "auto" vs "high"', "webkit only: WebKit reflects no `fetchpriority`, so `high` and `low` both read `auto` and lower-casing one cannot be told from folding it away"],
-	['img fetchpriority=low: "auto" vs "low"', "webkit only: the unreflected `fetchpriority` again — see `img fetchpriority=high`"],
-	['link fetchpriority=high: "auto" vs "high"', "webkit only: the unreflected `fetchpriority` again — see `img fetchpriority=high`"],
-	['link fetchpriority=low: "auto" vs "low"', "webkit only: the unreflected `fetchpriority` again — see `img fetchpriority=high`"],
-	['script fetchpriority=high: "auto" vs "high"', "webkit only: the unreflected `fetchpriority` again — see `img fetchpriority=high`"],
-	['script fetchpriority=low: "auto" vs "low"', "webkit only: the unreflected `fetchpriority` again — see `img fetchpriority=high`"],
+	[
+		'img fetchpriority=high: "auto" vs "high"',
+		"webkit only: WebKit reflects no `fetchpriority`, so `high` and `low` both read `auto` and lower-casing one cannot be told from folding it away"
+	],
+	[
+		'img fetchpriority=low: "auto" vs "low"',
+		"webkit only: the unreflected `fetchpriority` again — see `img fetchpriority=high`"
+	],
+	[
+		'link fetchpriority=high: "auto" vs "high"',
+		"webkit only: the unreflected `fetchpriority` again — see `img fetchpriority=high`"
+	],
+	[
+		'link fetchpriority=low: "auto" vs "low"',
+		"webkit only: the unreflected `fetchpriority` again — see `img fetchpriority=high`"
+	],
+	[
+		'script fetchpriority=high: "auto" vs "high"',
+		"webkit only: the unreflected `fetchpriority` again — see `img fetchpriority=high`"
+	],
+	[
+		'script fetchpriority=low: "auto" vs "low"',
+		"webkit only: the unreflected `fetchpriority` again — see `img fetchpriority=high`"
+	],
 	[
 		'* spellcheck=true: "false" vs "true"',
-		"firefox only: not a printer defect — HTML reads an enumerated attribute's value as an ASCII case-insensitive match for one of its keywords (Keywords and enumerated attributes), and `spellcheck` is one with the keywords `true` and `false`, so `TRUE` names the True state its IDL getter reads back. Gecko matches it case-sensitively instead. Measured in Firefox 156: `spellcheck=\"TRUE\"` reflects `false` and `spellcheck=\"true\"` reflects `true`; Chrome 147 reflects `true` for both, as the spec requires"
+		'firefox only: not a printer defect — HTML reads an enumerated attribute\'s value as an ASCII case-insensitive match for one of its keywords (Keywords and enumerated attributes), and `spellcheck` is one with the keywords `true` and `false`, so `TRUE` names the True state its IDL getter reads back. Gecko matches it case-sensitively instead. Measured in Firefox 156: `spellcheck="TRUE"` reflects `false` and `spellcheck="true"` reflects `true`; Chrome 147 reflects `true` for both, as the spec requires'
 	]
 ]);
 
@@ -398,41 +446,6 @@ const minifyDeclaration = (property, value) => {
 	return colon === -1 ? "" : body.slice(colon + 1);
 };
 
-// Every option off by default, with a target current engines meet. What each
-// rewrites on purpose is set aside where it would read as a difference.
-const CSS_OPT_INS = {
-	convertLengthUnits: true,
-	convertApproximateColors: true,
-	dropOverriddenDeclarations: true,
-	rewriteCustomProperties: true,
-	environment: { browsers: ["chrome 140", "firefox 140", "safari 26.2"] }
-};
-/** @type {Relaxation[]} */
-const CSS_OPT_IN_RELAX = [
-	"custom-properties",
-	"length-units",
-	"approximate-colors",
-	"prefixes"
-];
-
-// The same for HTML; `removeImpliedTags` has variants of its own.
-const HTML_OPT_INS = {
-	collapseWhitespace: "conservative",
-	mergeStyles: true,
-	removeEmptyAttributes: true,
-	removeEmptyElements: true,
-	removeRedundantAttributes: "all",
-	sortAttributes: true,
-	sortTokenLists: true
-};
-/** @type {Relaxation[]} */
-const HTML_OPT_IN_RELAX = [
-	"whitespace",
-	"redundant-attributes",
-	"empty-elements",
-	"merged-styles"
-];
-
 /**
  * @typedef {object} Corpus
  * @property {string} label what to call it in a test name
@@ -554,80 +567,281 @@ const corpora = buildCorpora();
 /** @type {Map<string, [string, string]>} */
 const STYLE_CONTROLS = new Map([
 	["bad dropped rule", [".a{color:red}.b{color:blue}", ".a{color:red}"]],
-	["bad reordered cascade", [".a{color:red}.b{color:blue}", ".b{color:blue}.a{color:red}"]],
+	[
+		"bad reordered cascade",
+		[".a{color:red}.b{color:blue}", ".b{color:blue}.a{color:red}"]
+	],
 	["bad state", [".a:hover{color:red}", ".a:hover{color:blue}"]],
-	["bad media threshold", ["@media (min-width:500px){.a{color:red}}", "@media (min-width:501px){.a{color:red}}"]],
-	["bad container threshold", ["@container (min-width:300px){.a{color:red}}", "@container (min-width:301px){.a{color:red}}"]],
-	["bad keyframes", ["@keyframes k{from{opacity:0}}.a{animation:k 1s}", "@keyframes k{from{opacity:.5}}.a{animation:k 1s}"]],
-	["bad font face", ["@font-face{font-family:x;src:url(a.woff)}", "@font-face{font-family:x;src:url(b.woff)}"]],
-	["bad layer order", ["@layer a,b;@layer a{.a{color:red}}@layer b{.a{color:blue}}", "@layer b,a;@layer a{.a{color:red}}@layer b{.a{color:blue}}"]],
+	[
+		"bad media threshold",
+		[
+			"@media (min-width:500px){.a{color:red}}",
+			"@media (min-width:501px){.a{color:red}}"
+		]
+	],
+	[
+		"bad container threshold",
+		[
+			"@container (min-width:300px){.a{color:red}}",
+			"@container (min-width:301px){.a{color:red}}"
+		]
+	],
+	[
+		"bad keyframes",
+		[
+			"@keyframes k{from{opacity:0}}.a{animation:k 1s}",
+			"@keyframes k{from{opacity:.5}}.a{animation:k 1s}"
+		]
+	],
+	[
+		"bad font face",
+		[
+			"@font-face{font-family:x;src:url(a.woff)}",
+			"@font-face{font-family:x;src:url(b.woff)}"
+		]
+	],
+	[
+		"bad layer order",
+		[
+			"@layer a,b;@layer a{.a{color:red}}@layer b{.a{color:blue}}",
+			"@layer b,a;@layer a{.a{color:red}}@layer b{.a{color:blue}}"
+		]
+	],
 	["bad nested", [".a{& .b{color:red}}", ".a{& .b{color:blue}}"]],
-	["bad custom property", [":root{--x:1px}.a{margin:var(--x)}", ":root{--x:2px}.a{margin:var(--x)}"]],
-	["bad pseudo-element", [".a::before{content:'x'}", ".a::before{content:'y'}"]],
-	["bad dark scheme", ["@media (prefers-color-scheme:dark){.a{color:red}}", "@media (prefers-color-scheme:dark){.a{color:blue}}"]],
-	["bad theme on body", ["body.dark{--c:#4a4458}body.light{--c:#fff}", "body.dark{--c:#4a4558}body.light{--c:#fff}"]],
-	["bad theme on root", [":root.dark .a{color:red}", ":root.dark .a{color:blue}"]],
+	[
+		"bad custom property",
+		[":root{--x:1px}.a{margin:var(--x)}", ":root{--x:2px}.a{margin:var(--x)}"]
+	],
+	[
+		"bad pseudo-element",
+		[".a::before{content:'x'}", ".a::before{content:'y'}"]
+	],
+	[
+		"bad dark scheme",
+		[
+			"@media (prefers-color-scheme:dark){.a{color:red}}",
+			"@media (prefers-color-scheme:dark){.a{color:blue}}"
+		]
+	],
+	[
+		"bad theme on body",
+		[
+			"body.dark{--c:#4a4458}body.light{--c:#fff}",
+			"body.dark{--c:#4a4558}body.light{--c:#fff}"
+		]
+	],
+	[
+		"bad theme on root",
+		[":root.dark .a{color:red}", ":root.dark .a{color:blue}"]
+	],
 	// A value naming custom properties no sheet defines still has to keep its arithmetic.
-	["bad operator over unset properties", [".a{width:calc(var(--r) + var(--w))}", ".a{width:calc(var(--r) - var(--w))}"]],
+	[
+		"bad operator over unset properties",
+		[
+			".a{width:calc(var(--r) + var(--w))}",
+			".a{width:calc(var(--r) - var(--w))}"
+		]
+	],
 	["bad custom number", [".a{--x:1}", ".a{--x:2}"]],
-	["bad custom list length", [".a{--k:0px 0px 0px 0px}", ".a{--k:0px 0px 0px}"]],
+	[
+		"bad custom list length",
+		[".a{--k:0px 0px 0px 0px}", ".a{--k:0px 0px 0px}"]
+	],
 	["bad custom url", ['.a{--u:url("./img.png")}', '.a{--u:url(".z/img.png")}']],
-	["bad keyframe", ["@keyframes k{50%{opacity:.7}}.a{animation-name:k}", "@keyframes k{50%{opacity:.8}}.a{animation-name:k}"]],
+	[
+		"bad keyframe",
+		[
+			"@keyframes k{50%{opacity:.7}}.a{animation-name:k}",
+			"@keyframes k{50%{opacity:.8}}.a{animation-name:k}"
+		]
+	],
 	["bad direction", [".a:dir(rtl){color:red}", ".a:dir(rtl){color:blue}"]],
-	["bad dark color", [".a{color:light-dark(#eee,#111)}", ".a{color:light-dark(#eee,#a11)}"]],
+	[
+		"bad dark color",
+		[".a{color:light-dark(#eee,#111)}", ".a{color:light-dark(#eee,#a11)}"]
+	],
 	["bad dropped display", [".a{display:block}", ".a{}"]],
-	["bad keyframe percentage", ["@keyframes k{to{transform:translateY(-5%)}}", "@keyframes k{to{transform:translateY(-6%)}}"]],
-	["bad rule after a byte order mark", ["\uFEFFbody{color:red}", "\uFEFFbody{color:blue}"]],
+	[
+		"bad keyframe percentage",
+		[
+			"@keyframes k{to{transform:translateY(-5%)}}",
+			"@keyframes k{to{transform:translateY(-6%)}}"
+		]
+	],
+	[
+		"bad rule after a byte order mark",
+		["\uFEFFbody{color:red}", "\uFEFFbody{color:blue}"]
+	],
 	// A `)` inside a quoted `url()` belongs to the address, not to a color.
-	["bad quoted url body", ['.a{--u:url("assets/)#fff")}', '.a{--u:url("assets/)#ffffff")}']],
+	[
+		"bad quoted url body",
+		['.a{--u:url("assets/)#fff")}', '.a{--u:url("assets/)#ffffff")}']
+	],
 	// A private-use character is a value's own, not a space the printer may write.
 	["bad private use", [".a{--x:a\uE000b}", ".a{--x:a b}"]],
 	// An element stands where a structural selector reaches it, so one reaching another position differs.
-	["bad nth-child", ["li:nth-child(2n+1){color:red}", "li:first-child{color:red}"]],
-	["bad nth-last-child", ["li:nth-last-child(2){color:red}", "li:nth-child(2){color:red}"]],
-	["bad nth-of-type", ["p:nth-of-type(3){color:red}", "p:nth-of-type(2){color:red}"]],
+	[
+		"bad nth-child",
+		["li:nth-child(2n+1){color:red}", "li:first-child{color:red}"]
+	],
+	[
+		"bad nth-last-child",
+		["li:nth-last-child(2){color:red}", "li:nth-child(2){color:red}"]
+	],
+	[
+		"bad nth-of-type",
+		["p:nth-of-type(3){color:red}", "p:nth-of-type(2){color:red}"]
+	],
 	["bad has sibling", ["a:has(+ b){color:red}", "a:has(b){color:red}"]],
 	["bad has child", ["a:has(> b){color:red}", "a:has(> i){color:red}"]],
 	// The siblings a position counts are built around the ones already there, so what it declares is read.
-	["bad nth-child of", ["li:nth-child(2 of .x){color:red}", "li:nth-child(2 of .x){color:blue}"]],
-	["bad nth-child after", [".a+.b:nth-child(3){color:red}", ".a+.b:nth-child(3){color:blue}"]],
-	["bad nth-child among", [".a~.b:nth-child(3){color:red}", ".a~.b:nth-child(3){color:blue}"]],
-	["bad nth-of-type after", ["i+p:nth-of-type(2){color:red}", "i+p:nth-of-type(2){color:blue}"]],
+	[
+		"bad nth-child of",
+		["li:nth-child(2 of .x){color:red}", "li:nth-child(2 of .x){color:blue}"]
+	],
+	[
+		"bad nth-child after",
+		[".a+.b:nth-child(3){color:red}", ".a+.b:nth-child(3){color:blue}"]
+	],
+	[
+		"bad nth-child among",
+		[".a~.b:nth-child(3){color:red}", ".a~.b:nth-child(3){color:blue}"]
+	],
+	[
+		"bad nth-of-type after",
+		["i+p:nth-of-type(2){color:red}", "i+p:nth-of-type(2){color:blue}"]
+	],
 	// A computed `line-height` serializes at six digits, so only where `1lh` lands on the layout grid tells these apart.
 	// Gecko rounds a length to its nearest 1/60px rather than flooring, so these and the length ones lay out alike in Firefox.
-	["bad line-height digits", [".a{font-size:14px;line-height:1.4285714286}", ".a{font-size:14px;line-height:1.42857}"]],
-	["bad line-height digits through a custom property", [":root{--h:1.4285714286}.a{font-size:14px;line-height:var(--h)}", ":root{--h:1.42857}.a{font-size:14px;line-height:var(--h)}"]],
-	["bad line-height digits at a queried font size", ["@media (max-width:300px){.a{font-size:14px}}.a{line-height:1.4285714286}", "@media (max-width:300px){.a{font-size:14px}}.a{line-height:1.42857}"]],
+	[
+		"bad line-height digits",
+		[
+			".a{font-size:14px;line-height:1.4285714286}",
+			".a{font-size:14px;line-height:1.42857}"
+		]
+	],
+	[
+		"bad line-height digits through a custom property",
+		[
+			":root{--h:1.4285714286}.a{font-size:14px;line-height:var(--h)}",
+			":root{--h:1.42857}.a{font-size:14px;line-height:var(--h)}"
+		]
+	],
+	[
+		"bad line-height digits at a queried font size",
+		[
+			"@media (max-width:300px){.a{font-size:14px}}.a{line-height:1.4285714286}",
+			"@media (max-width:300px){.a{font-size:14px}}.a{line-height:1.42857}"
+		]
+	],
 	// The same for any length: a computed one serializes at six digits as well, so only where the box lands tells these apart.
-	["bad width digits", [".a{font-size:19px;width:.1052631579em}", ".a{font-size:19px;width:.105263em}"]],
-	["bad padding digits", [".a{font-size:19px;padding-left:.1052631579em}", ".a{font-size:19px;padding-left:.105263em}"]],
-	["bad margin digits", [".a{font-size:19px;margin-top:.1052631579em}", ".a{font-size:19px;margin-top:.105263em}"]],
-	["good length digits", [".a{font-size:19px;margin-top:.1052631579em}", ".a{font-size:19px;margin-top:.10526316em}"]],
-	["good line-height digits", [".a{font-size:14px;line-height:1.4285714286}", ".a{font-size:14px;line-height:1.42857143}"]],
+	[
+		"bad width digits",
+		[
+			".a{font-size:19px;width:.1052631579em}",
+			".a{font-size:19px;width:.105263em}"
+		]
+	],
+	[
+		"bad padding digits",
+		[
+			".a{font-size:19px;padding-left:.1052631579em}",
+			".a{font-size:19px;padding-left:.105263em}"
+		]
+	],
+	[
+		"bad margin digits",
+		[
+			".a{font-size:19px;margin-top:.1052631579em}",
+			".a{font-size:19px;margin-top:.105263em}"
+		]
+	],
+	[
+		"good length digits",
+		[
+			".a{font-size:19px;margin-top:.1052631579em}",
+			".a{font-size:19px;margin-top:.10526316em}"
+		]
+	],
+	[
+		"good line-height digits",
+		[
+			".a{font-size:14px;line-height:1.4285714286}",
+			".a{font-size:14px;line-height:1.42857143}"
+		]
+	],
 	["good spelling", [".a{color:red;margin:0px}", ".a{color:#f00;margin:0}"]],
-	["good nth spellings", ["li:nth-child(odd){color:red}li:nth-child(even){color:blue}", "li:nth-child(2n+1){color:red}li:nth-child(2n){color:blue}"]],
+	[
+		"good nth spellings",
+		[
+			"li:nth-child(odd){color:red}li:nth-child(even){color:blue}",
+			"li:nth-child(2n+1){color:red}li:nth-child(2n){color:blue}"
+		]
+	],
 	["good has spacing", ["a:has( > b ){color:red}", "a:has(>b){color:red}"]],
-	["good custom property spacing", [".a{--c:#e9ecef #e9ecef #dee2e6;--f:400 1rem / 1.5 \"Mona Sans\", sans-serif}", ".a{--c:#e9ecef#e9ecef#dee2e6;--f:400/**/1rem/ 1.5\"Mona Sans\",sans-serif}"]],
+	[
+		"good custom property spacing",
+		[
+			'.a{--c:#e9ecef #e9ecef #dee2e6;--f:400 1rem / 1.5 "Mona Sans", sans-serif}',
+			'.a{--c:#e9ecef#e9ecef#dee2e6;--f:400/**/1rem/ 1.5"Mona Sans",sans-serif}'
+		]
+	],
 	// CSS Syntax 4.3.6: recovery ends a bad url at the next `)`.
 	["good bad url", ['.a{--u:url(foo")#fff)}', '.a{--u:url(foo")#ffffff)}']],
 	// CSS Syntax 4.2: U+00A0 is no whitespace, so the quote after it ends a bad url.
-	["good url after a non-breaking space", ['.a{--u:url(\u00A0"foo)#fff")}', '.a{--u:url(\u00A0"foo)#ffffff")}']],
-	["good color against a name", [".a{--s:oklch(0% 0 0) calc(1px)}", ".a{--s:oklch(0% 0 0)calc(1px)}"]],
-	["good color against a non-ascii name", [".a{--s:oklch(0% 0 0) \u00E9}", ".a{--s:oklch(0% 0 0)\u00E9}"]],
+	[
+		"good url after a non-breaking space",
+		['.a{--u:url(\u00A0"foo)#fff")}', '.a{--u:url(\u00A0"foo)#ffffff")}']
+	],
+	[
+		"good color against a name",
+		[".a{--s:oklch(0% 0 0) calc(1px)}", ".a{--s:oklch(0% 0 0)calc(1px)}"]
+	],
+	[
+		"good color against a non-ascii name",
+		[".a{--s:oklch(0% 0 0) \u00E9}", ".a{--s:oklch(0% 0 0)\u00E9}"]
+	],
 	// CSS Cascade 4 §6.2: a later normal declaration loses to an important one.
-	["good important then normal", [".a{--x:red!important}.a{--x:blue}", ".a{--x:red!important}"]],
+	[
+		"good important then normal",
+		[".a{--x:red!important}.a{--x:blue}", ".a{--x:red!important}"]
+	],
 	["good normal then normal", [".a{--y:red}.a{--y:blue}", ".a{--y:blue}"]],
-	["good colors inside a value", [".a{box-shadow:0 1px oklch(0% 0 0/.01) inset,0 -1px oklch(100% 0 0/.01) inset}", ".a{box-shadow:0 1px#00000003 inset,0 -1px#ffffff03 inset}"]],
-	["good condition spacing", ["@supports (display: grid){@keyframes k{to{opacity:0}}}", "@supports (display:grid){@keyframes k{to{opacity:0}}}"]],
-	["good keyframes joined", ["@keyframes k{from{opacity:0}to{opacity:0}}", "@keyframes k{0%,to{opacity:0}}"]],
-	["good blocks under one layer statement", ["@layer reset,components;@layer components{.x{color:blue}}@layer reset{.x{color:red}}", "@layer reset,components;@layer reset{.x{color:red}}@layer components{.x{color:blue}}"]]
+	[
+		"good colors inside a value",
+		[
+			".a{box-shadow:0 1px oklch(0% 0 0/.01) inset,0 -1px oklch(100% 0 0/.01) inset}",
+			".a{box-shadow:0 1px#00000003 inset,0 -1px#ffffff03 inset}"
+		]
+	],
+	[
+		"good condition spacing",
+		[
+			"@supports (display: grid){@keyframes k{to{opacity:0}}}",
+			"@supports (display:grid){@keyframes k{to{opacity:0}}}"
+		]
+	],
+	[
+		"good keyframes joined",
+		[
+			"@keyframes k{from{opacity:0}to{opacity:0}}",
+			"@keyframes k{0%,to{opacity:0}}"
+		]
+	],
+	[
+		"good blocks under one layer statement",
+		[
+			"@layer reset,components;@layer components{.x{color:blue}}@layer reset{.x{color:red}}",
+			"@layer reset,components;@layer reset{.x{color:red}}@layer components{.x{color:blue}}"
+		]
+	]
 ]);
 
 /**
  * Run `evaluate` over `items` in batches the page can hold.
  * @template TIn
  * @template TOut
- * @param {import("playwright-core").Page} page the page
+ * @param {Page} page the page
  * @param {TIn[]} items everything to send
  * @param {(batch: TIn[]) => Promise<TOut[]>} evaluate what to run per batch
  * @returns {Promise<TOut[]>} every batch's results, in order
@@ -652,17 +866,17 @@ const NO_BENCHMARK_CORPUS =
 expectNoDeprecations();
 
 describe(`printer output in real ${ENGINE}`, () => {
-	/** @type {import("playwright-core").Browser} */
+	/** @type {Browser} */
 	let browser;
-	/** @type {import("playwright-core").Page | undefined} the corpus tiers' page */
+	/** @type {Page | undefined} the corpus tiers' page */
 	let page;
 	/** @type {number} documents the current page has been asked to parse */
 	let parsed = 0;
 
-	/** @type {import("playwright-core").Page} the page the probing tiers share */
+	/** @type {Page} the page the probing tiers share */
 	let probePage;
 
-	/** @returns {Promise<import("playwright-core").Page>} a page with the helpers */
+	/** @returns {Promise<Page>} a page with the helpers */
 	const freshPage = async () => {
 		const opened = await browser.newPage();
 		await opened.setContent(POLICED_PAGE);
@@ -676,7 +890,7 @@ describe(`printer output in real ${ENGINE}`, () => {
 	 * than the tests do: opening one takes 58ms, comparing one document takes far
 	 * less.
 	 * @param {number} documents how many it is about to parse
-	 * @returns {Promise<import("playwright-core").Page>} the page to compare on
+	 * @returns {Promise<Page>} the page to compare on
 	 */
 	const pageFor = async (documents) => {
 		if (page === undefined || parsed + documents > PAGE_DOCUMENTS) {
@@ -731,40 +945,7 @@ describe(`printer output in real ${ENGINE}`, () => {
 				cases.slice(at, at + BATCH)
 			);
 			for (const { name, relax, before, after } of collected) {
-				let why = "";
-				for (const facet of Object.keys(before.facets)) {
-					const a = before.facets[facet];
-					const b = after.facets[facet];
-					// A comment renders nothing, so the minifier may drop one; the ones
-					// it keeps must be unchanged and still in order.
-					if (facet === "comments") {
-						let from = 0;
-						for (const comment of b) {
-							const found = a.indexOf(comment, from);
-							if (found === -1) {
-								why = `comment is not one of the source's: ${comment}`;
-								break;
-							}
-							from = found + 1;
-						}
-						if (why !== "") break;
-						continue;
-					}
-					if (a.length !== b.length) {
-						why = `${facet}: ${a.length} vs ${b.length}`;
-						break;
-					}
-					// Only an element's own shape carries a number the printer rounds;
-					// everything else is text, compared exactly as it is written.
-					const rounded = facet === "elements";
-					const found = a.findIndex((entry, i) =>
-						rounded ? !numericallyEqual(entry, b[i]) : entry !== b[i]
-					);
-					if (found !== -1) {
-						why = `${facet} ${found}: ${a[found]} vs ${b[found]}`;
-						break;
-					}
-				}
+				let why = facetDifference(before, after);
 				if (why === "" && withStyles) {
 					if (before.styles.length === after.styles.length) {
 						for (const [i, sheet] of before.styles.entries()) {
@@ -890,7 +1071,7 @@ describe(`printer output in real ${ENGINE}`, () => {
 							expected(one.filedCssOptIns, fixture.name)
 						);
 					},
-					FILE_TIMEOUT
+					sheetTimeout(fixture)
 				);
 			}
 
@@ -905,7 +1086,7 @@ describe(`printer output in real ${ENGINE}`, () => {
 							expected(one.filedCss, fixture.name)
 						);
 					},
-					FILE_TIMEOUT
+					sheetTimeout(fixture)
 				);
 			}
 
@@ -931,7 +1112,7 @@ describe(`printer output in real ${ENGINE}`, () => {
 							},
 							{
 								name: "doctype-shortened",
-								raw: '<!DOCTYPE html PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN" "http://www.w3.org/TR/html4/loose.dtd"><p>x</p>',
+								raw: '<!DOCTYPE html PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN" "https://www.w3.org/TR/html4/loose.dtd"><p>x</p>',
 								min: '<!DOCTYPE html PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN"><p>x</p>'
 							}
 						],
@@ -941,7 +1122,7 @@ describe(`printer output in real ${ENGINE}`, () => {
 						{ name: "doctype-dropped", why: "document: 2 vs 1" },
 						{
 							name: "doctype-shortened",
-							why: "document 0: html|-//W3C//DTD HTML 4.01 Transitional//EN|http://www.w3.org/TR/html4/loose.dtd vs html|-//W3C//DTD HTML 4.01 Transitional//EN|"
+							why: "document 0: html|-//W3C//DTD HTML 4.01 Transitional//EN|https://www.w3.org/TR/html4/loose.dtd vs html|-//W3C//DTD HTML 4.01 Transitional//EN|"
 						}
 					]);
 				},
@@ -1002,16 +1183,12 @@ describe(`printer output in real ${ENGINE}`, () => {
 
 	// A reading that moves between two runs over one sheet would be reported as
 	// a printer defect, so every sheet has to read the same against itself.
-	it(
-		"should read every configCases stylesheet the same against itself",
-		async () => {
-			const differences = await compareStylesheets(
-				buildCorpus(CONFIG_CASES, ".css", (source) => source)
-			);
-			expect(differences).toEqual([]);
-		},
-		1800000
-	);
+	it("should read every configCases stylesheet the same against itself", async () => {
+		const differences = await compareStylesheets(
+			buildCorpus(CONFIG_CASES, ".css", (source) => source)
+		);
+		expect(differences).toEqual([]);
+	}, 1800000);
 
 	for (const [label, why] of [
 		["wpt", NO_CORPUS],
@@ -1111,10 +1288,8 @@ describe(`printer output in real ${ENGINE}`, () => {
 						// a family name quoted or bare is one family, which the engines echo
 						// in either spelling, as the cascade tier already reads it
 						out += `${name}:${paintedColors(
-							canonical(
-								name === "font-family" ? unquoteFamilies(value) : value
-							)
-						)}\u0000`;
+							canonical(name === "font-family" ? unquoteFamilies(value) : value)
+						)}\0`;
 					}
 					return out;
 				};
@@ -1384,8 +1559,9 @@ const domShapeOf = (source) => {
 			if (A.type(child) !== NodeType.Element) continue;
 			const tag = A.name(child);
 			const namespace =
-				/** @type {Record<number, string>} */ (NS_PREFIX)[_namespaceOf(child)] ||
-				"";
+				/** @type {Record<number, string>} */ (NS_PREFIX)[
+					_namespaceOf(child)
+				] || "";
 			const written = _attributeList(child)
 				.map((attribute) => {
 					const name = attribute.serializedName || attribute.name;
@@ -1404,7 +1580,11 @@ const domShapeOf = (source) => {
 			const inPage = renders || (namespace === "" && tag === "body");
 			if (inPage && !VERBATIM_TEXT.has(tag)) {
 				let own = "";
-				for (let tIndex = 0, t = A.child(0, child); t !== 0; t = A.child(++tIndex, child)) {
+				for (
+					let tIndex = 0, t = A.child(0, child);
+					t !== 0;
+					t = A.child(++tIndex, child)
+				) {
 					if (A.type(t) === NodeType.Text) own += A.value(t);
 				}
 				text.push(own.replace(ASCII_WHITESPACE, " "));
@@ -1455,6 +1635,8 @@ describe("wpt tree stability", () => {
 	}
 	/** @type {Set<string>} every document that moved, filled as the groups run */
 	const diverging = new Set();
+	/** @type {Set<string>} every document this part held, by mode and name */
+	const checked = new Set();
 
 	if (!hasCorpus()) {
 		it(NO_CORPUS, () => {
@@ -1473,6 +1655,9 @@ describe("wpt tree stability", () => {
 	// one is named by its own timing rather than hidden in a corpus-wide pass.
 	for (const [group, files] of byGroup) {
 		it(`should build the same tree from ${group} and its printed forms`, () => {
+			// No engine reads this tier, so of the parts `--parts` runs one per
+			// engine, the first to arrive holds each area and the others skip it.
+			if (!claimInPart(`wpt tree stability ${group}`)) return;
 			/** @type {{ name: string, why: string }[]} */
 			const differences = [];
 			for (const file of files) {
@@ -1480,11 +1665,12 @@ describe("wpt tree stability", () => {
 				if (source === null) continue;
 				const before = domShapeOf(source);
 				for (const [mode, print] of PRINT_MODES) {
-					const why = whatMoved(before, domShapeOf(print(source)));
-					if (why === "") continue;
 					// Keyed by mode too: a file filed for one says nothing about the
 					// other, and exempting both hides half of what this tier catches.
 					const name = `${mode} ${nameOf(file)}`;
+					checked.add(name);
+					const why = whatMoved(before, domShapeOf(print(source)));
+					if (why === "") continue;
 					diverging.add(name);
 					if (!FILED_WPT_TREE_DEFECTS.has(name)) {
 						differences.push({ name, why });
@@ -1495,10 +1681,23 @@ describe("wpt tree stability", () => {
 		}, 600000);
 	}
 
-	// Runs last, so every group has reported what moved.
+	// Runs last, so every group this part held has reported what moved. One part
+	// also reports the filed documents the corpus no longer has.
 	it("should still diverge on every filed defect", () => {
+		/** @type {Set<string>} */
+		const corpus = new Set();
+		for (const files of byGroup.values()) {
+			for (const file of files) {
+				for (const [mode] of PRINT_MODES) corpus.add(`${mode} ${nameOf(file)}`);
+			}
+		}
+		const reportsMissing = isInPart("wpt tree stability filed defects");
 		expect(
-			[...FILED_WPT_TREE_DEFECTS.keys()].filter((name) => !diverging.has(name))
+			[...FILED_WPT_TREE_DEFECTS.keys()].filter((name) =>
+				corpus.has(name)
+					? checked.has(name) && !diverging.has(name)
+					: reportsMissing
+			)
 		).toEqual([]);
 	});
 });
@@ -1519,11 +1718,7 @@ describe("wpt css token adjacency", () => {
 		/** @type {string[]} */
 		const out = [];
 		for (let pos = 0; ;) {
-			const token = readToken(
-				css,
-				pos,
-				/** @type {import("../../lib/css/syntax-parser").MutableToken} */ ({})
-			);
+			const token = readToken(css, pos, /** @type {MutableToken} */ ({}));
 			if (token === undefined) break;
 			pos = token.end;
 			const text = css.slice(token.start, token.end);
@@ -1988,7 +2183,11 @@ const LOWERING_FIXTURES = [
 			"border-top-width:calc(hypot(3px,4px));top:calc(1cm + 1px);" +
 			"left:calc(log(8,2)*10px);right:calc(pow(2,10)*.01px)}",
 		browsers: ["chrome 130"],
-		produces: ["width:141.42135624px", "height:70.71067812px", "margin-left:.3px"],
+		produces: [
+			"width:141.42135624px",
+			"height:70.71067812px",
+			"margin-left:.3px"
+		],
 		html: '<button id=b style="position:absolute">x</button>',
 		probes: [
 			["#b", "width"],
@@ -2027,7 +2226,7 @@ const LOWERING_FIXTURES = [
 		browsers: ["chrome 130"],
 		produces: [
 			"@media (width>=1px)",
-			"@supports (color:red){",
+			"@supports(color:red){",
 			"border:none",
 			"transition:opacity.3s",
 			"color:#333",
@@ -2116,7 +2315,7 @@ const LOWERING_FIXTURES = [
 ];
 
 describe("a lowering computes as the spelling it replaces", () => {
-	/** @type {import("playwright-core").Browser} */
+	/** @type {Browser} */
 	let browser;
 
 	beforeAll(async () => {
@@ -2129,7 +2328,7 @@ describe("a lowering computes as the spelling it replaces", () => {
 
 	/**
 	 * Every probe's computed value under one stylesheet.
-	 * @param {import("playwright-core").Page} page the page to read from
+	 * @param {Page} page the page to read from
 	 * @param {string} css the stylesheet
 	 * @param {string} html the document
 	 * @param {[string, string][]} probes selector and property
@@ -2167,7 +2366,7 @@ describe("a lowering computes as the spelling it replaces", () => {
 	 * stylesheet — the whole of what the CSSOM reports rather than the handful of
 	 * properties the fixture names, so a rewrite reaching a property nobody
 	 * thought to probe is one this still sees.
-	 * @param {import("playwright-core").Page} page the page to read from
+	 * @param {Page} page the page to read from
 	 * @param {string} css the stylesheet
 	 * @param {string} html the document
 	 * @param {string[]} selectors the elements to read
@@ -2332,7 +2531,7 @@ const RELATIVE_CHANNELS = {
 const COLOR_SAMPLES = 20000;
 
 describe("a color rewrite paints as the color it replaced", () => {
-	/** @type {import("playwright-core").Browser} */
+	/** @type {Browser} */
 	let browser;
 
 	beforeAll(async () => {
@@ -2367,13 +2566,17 @@ describe("a color rewrite paints as the color it replaced", () => {
 			return `hwb(${number(360, 2)} ${number(60, 2)}% ${number(60, 2)}%)`;
 		}
 		if (pick < 0.44) {
-			return `lab(${number(100, 4)}% ${number(200, 4) - 100} ${number(200, 4) - 100})`;
+			return `lab(${number(100, 4)}% ${number(200, 4) - 100} ${
+				number(200, 4) - 100
+			})`;
 		}
 		if (pick < 0.54) {
 			return `lch(${number(100, 4)}% ${number(140, 4)} ${number(360, 3)})`;
 		}
 		if (pick < 0.64) {
-			return `oklab(${number(1, 6)} ${number(0.8, 6) - 0.4} ${number(0.8, 6) - 0.4})`;
+			return `oklab(${number(1, 6)} ${number(0.8, 6) - 0.4} ${
+				number(0.8, 6) - 0.4
+			})`;
 		}
 		if (pick < 0.74) {
 			return `oklch(${number(1, 6)} ${number(0.4, 6)} ${number(360, 3)})`;
@@ -2646,7 +2849,9 @@ describe("a color rewrite paints as the color it replaced", () => {
 						if (joined.split("<style").length !== (apart.has(first) ? 3 : 2)) {
 							differences.push(`joined wrongly: ${html}`);
 						}
-						if ((await computed(print(html, false))) !== (await computed(joined))) {
+						if (
+							(await computed(print(html, false))) !== (await computed(joined))
+						) {
 							differences.push(`reads differently: ${html}`);
 						}
 					}
@@ -2743,22 +2948,27 @@ const mergeSheet = (random) => {
 	 * @returns {string} one rule, most of them repeating a block
 	 */
 	const rule = () =>
-		`${random() < 0.15 ? `${selector()},${selector()}` : selector()}{${
-			random() < 0.7 ? pick(blocks) : pick(MERGE_DECLARATIONS)
-		}}`;
+		`${random() < 0.15 ? `${selector()},${selector()}` : selector()}{${pick(
+			random() >= 0.7 ? MERGE_DECLARATIONS : blocks
+		)}}`;
 	/** @type {string[]} */
 	const rules = [];
 	const count = 6 + Math.floor(random() * 10);
 	for (let i = 0; i < count; i++) {
 		const shape = random();
-		if (shape < 0.1) {rules.push(`@media (min-width:0){${rule()}${rule()}}`);}
-		else if (shape < 0.15) {rules.push(`@media (max-width:0){${rule()}}`);}
-		else if (shape < 0.2) {rules.push(`@supports (display:grid){${rule()}}`);}
-		else if (shape < 0.24) {
+		if (shape < 0.1) {
+			rules.push(`@media (min-width:0){${rule()}${rule()}}`);
+		} else if (shape < 0.15) {
+			rules.push(`@media (max-width:0){${rule()}}`);
+		} else if (shape < 0.2) {
+			rules.push(`@supports (display:grid){${rule()}}`);
+		} else if (shape < 0.24) {
 			rules.push(`@layer l${Math.floor(random() * 2)}{${rule()}}`);
 		} else if (shape < 0.26) {
 			rules.push(`@media (min-width:0){@media (min-width:1px){${rule()}}}`);
-		} else {rules.push(rule());}
+		} else {
+			rules.push(rule());
+		}
 	}
 	return rules.join("");
 };
@@ -2787,9 +2997,9 @@ const mergePair = (name, source) => {
 };
 
 describe("a distant merge keeps every element's cascade", () => {
-	/** @type {import("playwright-core").Browser} */
+	/** @type {Browser} */
 	let browser;
-	/** @type {import("playwright-core").Page} */
+	/** @type {Page} */
 	let page;
 
 	beforeAll(async () => {
@@ -2829,11 +3039,7 @@ describe("a distant merge keeps every element's cascade", () => {
 		},
 		MERGE_TIMEOUT
 	);
-
 });
-
-// A narrow viewport and a wide one, since media queries switch between them.
-const RENDER_WIDTHS = [360, 1400];
 
 // WHY: Chrome 155 lays out no box for an iframe the adoption agency moved —
 // measured: `<b><p><iframe></iframe></b>` gives it 0x0, where Chromium 141
@@ -2845,7 +3051,7 @@ const ADOPTED_IFRAME_PAGES = new Set([
 
 /**
  * Whether the engine lays out no box for an iframe the adoption agency moved.
- * @param {import("playwright-core").Page} page a page to probe in
+ * @param {Page} page a page to probe in
  * @returns {Promise<boolean>} true when the moved iframe has no width
  */
 const dropsAdoptedIframeBox = (page) =>
@@ -2869,7 +3075,7 @@ const dropsAdoptedIframeBox = (page) =>
 // Engine behaviors a workaround in this suite exists for, each probed in the
 // engines it was measured in: once one is fixed its test fails, naming the
 // workaround to take back out.
-/** @type {{ engines: string[], quirk: string, workaround: string, holds: (page: import("playwright-core").Page) => Promise<boolean> }[]} */
+/** @type {{ engines: string[], quirk: string, workaround: string, holds: (page: Page) => Promise<boolean> }[]} */
 const ENGINE_QUIRKS = [
 	{
 		engines: ["chrome"],
@@ -2878,7 +3084,7 @@ const ENGINE_QUIRKS = [
 		holds: (page) =>
 			page.evaluate(
 				() =>
-					new DOMParser().parseFromString("a<\u0000!", "text/html").body
+					new DOMParser().parseFromString("a<\0!", "text/html").body
 						.textContent === "a<\uFFFD!"
 			)
 	},
@@ -2903,8 +3109,9 @@ const ENGINE_QUIRKS = [
 					return [...context.getImageData(0, 0, 1, 1).data].join(",");
 				};
 				return (
-					paint("hsl(from rgb(214.7 138.3 226.0) calc(h + 40) s calc(l * .9))") !==
-					paint("#db6da0")
+					paint(
+						"hsl(from rgb(214.7 138.3 226.0) calc(h + 40) s calc(l * .9))"
+					) !== paint("#db6da0")
 				);
 			})
 	},
@@ -2926,9 +3133,9 @@ const ENGINE_QUIRKS = [
 ];
 
 describe(`engine quirks a workaround depends on in real ${ENGINE}`, () => {
-	/** @type {import("playwright-core").Browser} */
+	/** @type {Browser} */
 	let browser;
-	/** @type {import("playwright-core").Page} */
+	/** @type {Page} */
 	let page;
 
 	beforeAll(async () => {
@@ -2941,25 +3148,26 @@ describe(`engine quirks a workaround depends on in real ${ENGINE}`, () => {
 		if (browser !== undefined) await browser.close();
 	}, FILE_TIMEOUT);
 
-	const quirks = ENGINE_QUIRKS.filter(({ engines }) => engines.includes(ENGINE));
+	const quirks = ENGINE_QUIRKS.filter(({ engines }) =>
+		engines.includes(ENGINE)
+	);
 	if (quirks.length === 0) {
 		it("has no quirk filed for this engine", () => {
 			// No-op: every workaround here was measured in another engine.
 		});
 	} else {
-		it.each(quirks.map(({ quirk, workaround, holds }) => [quirk, workaround, holds]))(
-			"still %s, or %s can go",
-			async (_quirk, _workaround, holds) => {
-				expect(await holds(page)).toBe(true);
-			}
-		);
+		it.each(
+			quirks.map(({ quirk, workaround, holds }) => [quirk, workaround, holds])
+		)("still %s, or %s can go", async (_quirk, _workaround, holds) => {
+			expect(await holds(page)).toBe(true);
+		});
 	}
 });
 
 describe(`declaration order in real ${ENGINE}`, () => {
-	/** @type {import("playwright-core").Browser} */
+	/** @type {Browser} */
 	let browser;
-	/** @type {import("playwright-core").Page} */
+	/** @type {Page} */
 	let page;
 
 	beforeAll(async () => {
@@ -2977,17 +3185,20 @@ describe(`declaration order in real ${ENGINE}`, () => {
 	it("moves no declaration past one setting a longhand it sets", async () => {
 		const ranks = getDeclarationRanks();
 		/** @type {Record<string, string[]>} */
-		const sets = await page.evaluate((names) => {
-			/** @type {Record<string, string[]>} */
-			const out = {};
-			const element = document.createElement("div");
-			for (const name of names) {
-				element.style.cssText = "";
-				element.style.setProperty(name, "inherit");
-				if (element.style.length !== 0) out[name] = [...element.style];
-			}
-			return out;
-		}, [...ranks.keys()]);
+		const sets = await page.evaluate(
+			(names) => {
+				/** @type {Record<string, string[]>} */
+				const out = {};
+				const element = document.createElement("div");
+				for (const name of names) {
+					element.style.cssText = "";
+					element.style.setProperty(name, "inherit");
+					if (element.style.length !== 0) out[name] = [...element.style];
+				}
+				return out;
+			},
+			[...ranks.keys()]
+		);
 		const names = Object.keys(sets);
 		/** @type {string[]} */
 		const moved = [];
@@ -2999,7 +3210,7 @@ describe(`declaration order in real ${ENGINE}`, () => {
 						? [names[i], names[j]]
 						: [names[j], names[i]];
 				if (ranks.get(first) === ranks.get(second)) continue;
-				if (!sets[first].some((longhand) => sets[second].includes(longhand))) {
+				if (sets[first].every((longhand) => !sets[second].includes(longhand))) {
 					continue;
 				}
 				const { code } = new CssSourceProcessor().process(
@@ -3015,21 +3226,34 @@ describe(`declaration order in real ${ENGINE}`, () => {
 });
 
 describe("a minified page renders as the page it came from", () => {
-	/** @type {import("playwright-core").Browser} */
+	/** @type {Browser} */
 	let browser;
-	/** @type {import("playwright-core").Page} */
+	/** @type {Page} */
 	let page;
 	/** @type {Error | undefined} */
 	let unrecovered;
 	let skipAdoptedIframes = false;
 
-	// WHY: a WebKit run never returned from one wpt/css batch, and every later
-	// test then waited behind it on the same page. Past a deadline the batch is
-	// rendered again a pair at a time, on a fresh page, to name what never ends.
+	// WHY: a WebKit run never returned from one wpt/css batch, and a Firefox one
+	// stalled on fresh pages too. Past a deadline a new browser renders the batch
+	// again, then a pair at a time, to name what never ends.
 	const BATCH_DEADLINE = 40000;
 	const PAIR_DEADLINE = 20000;
+	// closing a stalled browser and launching a new one, which a render's
+	// deadline leaves room for so the test reports before Jest's timeout
+	const RELAUNCH_ALLOWANCE = 30000;
+	// what a failed relaunch leaves the test to report it in
+	const REPORT_ALLOWANCE = 5000;
+	let testStart = 0;
 
-	/** @returns {Promise<import("playwright-core").Page>} a page ready to render in */
+	/** @returns {number} milliseconds the running test has before Jest's timeout */
+	const timeLeft = () => testStart + FILE_TIMEOUT - Date.now();
+
+	beforeEach(() => {
+		testStart = Date.now();
+	});
+
+	/** @returns {Promise<Page>} a page ready to render in */
 	const openPage = async () => {
 		const opened = await browser.newPage();
 		await opened.setContent(POLICED_PAGE);
@@ -3069,10 +3293,10 @@ describe("a minified page renders as the page it came from", () => {
 	};
 
 	/**
-	 * @param {import("../helpers/syntaxEquivalence").RenderPair[]} batch the pairs
+	 * @param {RenderPair[]} batch the pairs
 	 * @param {number} width the frame's width
 	 * @param {number} deadline how long the batch may take, in milliseconds
-	 * @returns {Promise<import("../helpers/syntaxEquivalence").RenderReport[] | undefined>} the reports, or undefined when it ran past the deadline
+	 * @returns {Promise<RenderReport[] | undefined>} the reports, or undefined when it ran past the deadline
 	 */
 	const renderWithin = async (batch, width, deadline) => {
 		if (unrecovered !== undefined) throw unrecovered;
@@ -3080,13 +3304,28 @@ describe("a minified page renders as the page it came from", () => {
 		const reports = await within(pending, deadline);
 		if (reports === undefined) {
 			pending.catch(() => {});
-			const stuck = page;
-			await within(stuck.close(), PAIR_DEADLINE).catch(() => {});
+			const stuck = browser;
+			await within(
+				stuck.close(),
+				Math.min(PAIR_DEADLINE, timeLeft() - REPORT_ALLOWANCE)
+			).catch(() => {});
 			try {
-				page = await openPage();
+				const relaunched = await within(
+					(async () => {
+						browser = await launchBrowser({ browser: ENGINE });
+						page = await openPage();
+						return true;
+					})(),
+					timeLeft() - REPORT_ALLOWANCE
+				);
+				if (!relaunched) {
+					throw new Error("no time left to relaunch the browser");
+				}
 			} catch (error) {
 				unrecovered = new Error(
-					`no page to render in once ${batch.map(({ name }) => name).join(", ")} ran past ${deadline}ms`,
+					`no page to render in once ${batch
+						.map(({ name }) => name)
+						.join(", ")} ran past ${deadline}ms`,
 					{ cause: error }
 				);
 				throw unrecovered;
@@ -3096,23 +3335,40 @@ describe("a minified page renders as the page it came from", () => {
 	};
 
 	/**
-	 * @param {import("../helpers/syntaxEquivalence").RenderPair[]} pairs the pairs
+	 * @param {RenderPair[]} pairs the pairs
 	 * @returns {Promise<string[]>} one line per difference, at every width
 	 */
 	const differing = async (pairs) => {
 		/** @type {string[]} */
 		const out = [];
+		/**
+		 * @param {number} deadline how long a render may take, in milliseconds
+		 * @returns {number} that deadline, cut to what the test has left after a relaunch
+		 */
+		const fitting = (deadline) =>
+			Math.min(deadline, timeLeft() - RELAUNCH_ALLOWANCE);
 		for (const width of RENDER_WIDTHS) {
 			for (let at = 0; at < pairs.length; at += 20) {
 				const batch = pairs.slice(at, at + 20);
-				let reports = await renderWithin(batch, width, BATCH_DEADLINE);
+				/** @type {RenderReport[] | undefined} */
+				let reports;
+				for (let attempt = 0; attempt < 2 && reports === undefined; attempt++) {
+					const deadline = fitting(BATCH_DEADLINE);
+					if (deadline <= 0) break;
+					reports = await renderWithin(batch, width, deadline);
+				}
 				if (reports === undefined) {
 					reports = [];
 					for (const pair of batch) {
-						const one = await renderWithin([pair], width, PAIR_DEADLINE);
+						const deadline = fitting(PAIR_DEADLINE);
+						if (deadline <= 0) {
+							out.push(`${width}px ${pair.name}: no time left to render it`);
+							continue;
+						}
+						const one = await renderWithin([pair], width, deadline);
 						if (one === undefined) {
 							out.push(
-								`${width}px ${pair.name}: no render within ${PAIR_DEADLINE}ms`
+								`${width}px ${pair.name}: no render within ${deadline}ms`
 							);
 						} else {
 							reports.push(...one);
@@ -3130,9 +3386,9 @@ describe("a minified page renders as the page it came from", () => {
 	};
 
 	/**
-	 * @param {import("../helpers/syntaxEquivalence").Fixture[]} fixtures the documents
+	 * @param {Fixture[]} fixtures the documents
 	 * @param {{ removeImpliedTags?: boolean | "smart" }} options print options
-	 * @returns {import("../helpers/syntaxEquivalence").RenderPair[]} each document and its print, where they differ
+	 * @returns {RenderPair[]} each document and its print, where they differ
 	 */
 	const renderPairs = (fixtures, options) =>
 		fixtures.flatMap((fixture) => {
@@ -3142,12 +3398,12 @@ describe("a minified page renders as the page it came from", () => {
 			const after = minifyHtml(fixture.raw, options);
 			return after === fixture.raw
 				? []
-				: [{ name: fixture.name, before: fixture.raw, after }];
+				: { name: fixture.name, before: fixture.raw, after };
 		});
 
 	const configPages = buildCorpus(CONFIG_CASES, ".html", (source) => source);
 	const benchmarkPages = benchmarkDocuments((source) => source);
-	/** @type {Map<string, import("../helpers/syntaxEquivalence").Fixture[]>} */
+	/** @type {Map<string, Fixture[]>} */
 	const wptPages = new Map();
 	for (const file of hasCorpus() ? browserCorpus() : []) {
 		const name = nameOf(file);
@@ -3157,7 +3413,7 @@ describe("a minified page renders as the page it came from", () => {
 		// WHY: engines disagree on a NUL, so no print of one renders alike in all:
 		// the spec ignores it in body text, while Chromium turns one right after a
 		// `<` into U+FFFD — measured: `a<\0!` renders `a<\uFFFD!` in Chrome 141.
-		if (raw.includes("\u0000")) continue;
+		if (raw.includes("\0")) continue;
 		const group = name.split("/").slice(2, 4).join("/");
 		const pages = wptPages.get(group);
 		const fixture = { name, raw, min: raw };
@@ -3165,7 +3421,10 @@ describe("a minified page renders as the page it came from", () => {
 		else pages.push(fixture);
 	}
 
-	for (const [label, options] of /** @type {[string, { removeImpliedTags?: boolean | "smart" }][]} */ ([
+	for (const [
+		label,
+		options
+	] of /** @type {[string, { removeImpliedTags?: boolean | "smart" }][]} */ ([
 		["minified", {}],
 		["minified with every implied tag left out", { removeImpliedTags: true }]
 	])) {

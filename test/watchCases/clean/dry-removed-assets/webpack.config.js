@@ -3,7 +3,9 @@
 const path = require("path");
 const currentWatchStep = require("../../../helpers/currentWatchStep");
 
-/** @type {import("../../../../").Configuration} */
+/** @import { Configuration, OutputFileSystem } from "../../../../" */
+
+/** @type {Configuration} */
 module.exports = {
 	output: {
 		clean: { dry: true }
@@ -11,11 +13,11 @@ module.exports = {
 	plugins: [
 		{
 			apply(compiler) {
-				const fs = /** @type {import("../../../../").OutputFileSystem} */ (
-					compiler.outputFileSystem
-				);
+				const fs = /** @type {OutputFileSystem} */ (compiler.outputFileSystem);
 				/** @type {string[]} */
 				const checked = [];
+				// the emit that follows the clean step checks its own files with lstat
+				let cleaning = false;
 				// records what CleanPlugin inspects without touching the shared fs module
 				compiler.outputFileSystem = Object.create(fs, {
 					lstat: {
@@ -23,13 +25,14 @@ module.exports = {
 							/** @type {string} */ file,
 							/** @type {EXPECTED_ANY} */ callback
 						) => {
-							checked.push(path.basename(file));
+							if (cleaning) checked.push(path.basename(file));
 							/** @type {EXPECTED_ANY} */ (fs).lstat(file, callback);
 						}
 					}
 				});
 				compiler.hooks.thisCompilation.tap("Test", (compilation) => {
 					checked.length = 0;
+					cleaning = true;
 					compilation.hooks.processAssets.tap("Test", () => {
 						compilation.emitAsset(
 							`extra.${currentWatchStep.step}.txt`,
@@ -37,17 +40,20 @@ module.exports = {
 						);
 					});
 				});
+				compiler.hooks.emit.tap({ name: "Test", stage: Infinity }, () => {
+					cleaning = false;
+				});
 				compiler.hooks.afterEmit.tap("Test", (compilation) => {
 					const step = Number(currentWatchStep.step);
 					const expected = Array.from(
 						{ length: step },
 						(_, i) => `extra.${i}.txt`
-					).join();
+					).join(",");
 					// nothing is removed in dry mode, so every earlier asset is reported again
-					if (checked.sort().join() !== expected) {
+					if (checked.sort().join(",") !== expected) {
 						compilation.errors.push(
 							new compiler.webpack.WebpackError(
-								`checked [${checked.join()}], expected [${expected}]`
+								`checked [${checked.join(",")}], expected [${expected}]`
 							)
 						);
 					}

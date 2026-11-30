@@ -1,5 +1,7 @@
 "use strict";
 
+/** @import { Configuration, Stats, StatsOptions } from "../" */
+
 require("./helpers/warmup-webpack");
 
 const path = require("path");
@@ -41,7 +43,10 @@ const createLogger = (appendErrors) => ({
 	status: () => {}
 });
 
-const nodeVersion = Number.parseInt(process.version.slice(1).split(".")[0], 10);
+const nodeVersion = Number.parseInt(
+	process.version.slice(1).split(".", 1)[0],
+	10
+);
 // eslint-disable-next-line no-new-func
 const dynamicImport = new Function("specifier", "return import(specifier)");
 
@@ -134,7 +139,7 @@ describe("Examples", () => {
 				}
 
 				/**
-				 * @param {import("../").Configuration} options options
+				 * @param {Configuration} options options
 				 */
 				function processOptions(options) {
 					options.context = examplePath;
@@ -170,11 +175,11 @@ describe("Examples", () => {
 								reject(err);
 								return;
 							}
-							if (/** @type {import("../").Stats} */ (stats).hasErrors()) {
+							if (/** @type {Stats} */ (stats).hasErrors()) {
 								reject(
 									new Error(
-										/** @type {import("../").Stats} */ (stats).toString(
-											/** @type {import("../").StatsOptions} */ ({
+										/** @type {Stats} */ (stats).toString(
+											/** @type {StatsOptions} */ ({
 												all: false,
 												errors: true,
 												errorDetails: true,

@@ -1,5 +1,5 @@
 /*
-	MIT License http://www.opensource.org/licenses/mit-license.php
+	MIT License https://www.opensource.org/licenses/mit-license.php
 	Author Alexander Akait @alexander-akait
 */
 
@@ -64,7 +64,7 @@ export type NonNegativeNumber = number;
 export type PositiveNumber = number;
 
 /**
- * Where files may be written, copied and cleaned outside of 'output.path'. 'true' allows anywhere, 'false' nowhere, and a list allows only inside those directories. When unset, assets plugins emit there are still written (refused with 'experiments.futureDefaults'), while 'output.copy' and 'output.clean' stay inside 'output.path'.
+ * Where files may be written, copied and cleaned outside of 'output.path'. 'true' allows anywhere, 'false' nowhere, and a list allows only inside those directories. When unset, assets plugins emit and 'output.copy' copies there are still written, and 'output.clean' removes them once stale, each with a warning (refused with 'experiments.futureDefaults').
  * @since 5.113.0
  */
 export type AllowOutside =
@@ -337,6 +337,12 @@ export interface ConcatenateModulesOptions {
 	 * Also concatenate CommonJS modules with statically analyzable exports. Defaults to 'true'.
 	 */
 	commonjs?: boolean;
+	/**
+	 * Link ES modules that other chunks import with native 'import'/'export' instead of the module registry, where evaluation order allows it and the output doesn't grow; 'always' links regardless of size. Applies to 'output.module' builds only. Defaults to 'false'.
+	 * @since 5.114.0
+	 * @experimental
+	 */
+	crossChunkImports?: "always" | boolean;
 }
 
 /**
@@ -1202,6 +1208,16 @@ export interface Environment {
 	 */
 	document?: boolean;
 	/**
+	 * The environment supports `ChildNode.remove()` and `ParentNode.append()`.
+	 * @since 5.114.0
+	 */
+	domAppendRemove?: boolean;
+	/**
+	 * The environment supports iterating `HTMLCollection` and `NodeList` with 'for of'.
+	 * @since 5.114.0
+	 */
+	domIterable?: boolean;
+	/**
 	 * The environment supports an async import() function to import EcmaScript modules.
 	 */
 	dynamicImport?: boolean;
@@ -1259,6 +1275,11 @@ export interface Environment {
 	 * The environment supports `node:` prefix for Node.js core modules.
 	 */
 	nodePrefixForCoreModules?: boolean;
+	/**
+	 * The environment supports `Object.assign`.
+	 * @since 5.114.0
+	 */
+	objectAssign?: boolean;
 	/**
 	 * The environment supports optional chaining ('obj?.a' or 'obj?.()').
 	 */
@@ -1372,14 +1393,13 @@ export interface Experiments {
 	 */
 	threads?: boolean | ThreadsOptions;
 	/**
-	 * Enable typescript support. `"auto"` (the default) enables the built-in TypeScript support when Node.js supports it (>= 22.6) and no loader is registered for TypeScript files.
+	 * Enable typescript support. `"auto"` (the default) enables the built-in TypeScript support when no loader is registered for TypeScript files.
 	 * @since 5.107.0
 	 * @experimental
 	 */
 	typescript?:
-		| /** Enable the built-in TypeScript support only when Node.js supports it (>= 22.6) and no loader is registered for TypeScript files. */ "auto"
+		| /** Enable the built-in TypeScript support only when no loader is registered for TypeScript files. */ "auto"
 		| /** Enable/disable the built-in TypeScript support. */ boolean;
-	[key: string]: any;
 }
 
 /**
@@ -1465,12 +1485,12 @@ export interface ExperimentsNormalized {
 	 */
 	threads?: false | ThreadsOptions;
 	/**
-	 * Enable typescript support. `"auto"` (the default) enables the built-in TypeScript support when Node.js supports it (>= 22.6) and no loader is registered for TypeScript files.
+	 * Enable typescript support. `"auto"` (the default) enables the built-in TypeScript support when no loader is registered for TypeScript files.
 	 * @since 5.107.0
 	 * @experimental
 	 */
 	typescript?:
-		| /** Enable the built-in TypeScript support only when Node.js supports it (>= 22.6) and no loader is registered for TypeScript files. */ "auto"
+		| /** Enable the built-in TypeScript support only when no loader is registered for TypeScript files. */ "auto"
 		| /** Enable/disable the built-in TypeScript support. */ boolean;
 }
 
@@ -2418,6 +2438,11 @@ export interface JavascriptParserOptions {
 	 */
 	browserify?: boolean;
 	/**
+	 * How `output.module` builds a worker created with `type: "classic"`: "module" rewrites it to a module worker, "preserve" keeps it a classic script, which can call `importScripts()`.
+	 * @since 5.114.0
+	 */
+	classicWorker?: "module" | "preserve";
+	/**
 	 * Enable/disable parsing of CommonJs syntax.
 	 */
 	commonjs?: boolean;
@@ -3243,7 +3268,7 @@ export interface OptimizationMinimizeCss {
 	 */
 	customSelectors?: boolean;
 	/**
-	 * Drop a declaration a later one in the same block overrides even where no target is selected, assuming the engines shipping today: wherever Chromium, Gecko and WebKit each read the later value. Off by default. With a `browserslist` target this is already done wherever every browser it names is known to read the later value, so the option only widens the case where no target is selected and there are no engines to name — which is what csso and cssnano do unconditionally. What it gives up is the fallback pair: `color:#c65d06;color:lab(50% 100 -100)` loses the hex, so an engine that cannot read `lab()` is left with nothing. A selection naming a browser the compat tables do not cover is still answered for the whole of it rather than by this option, since naming a browser states a target the option does not override.
+	 * Drop a declaration a later one in the same block overrides even where no target is selected, assuming the engines shipping today: wherever Chromium, Gecko and WebKit each read the later value. Off by default. With a `browserslist` target this is already done wherever every browser it names is known to read the later value, so the option only widens the case where no target is selected and there are no engines to name — which is what csso and cssnano do unconditionally. What it gives up is the fallback pair: `color:#c65d06;color:lab(50% 100 -100)` loses the hex, so an engine that cannot read `lab()` is left with nothing. A `margin` or `padding` written in CSS 2.1 lengths also drops an earlier declaration of a longhand it sets: `margin-top:1px;margin:0` becomes `margin:0`. A selection naming a browser the compat tables do not cover is still answered for the whole of it rather than by this option, since naming a browser states a target the option does not override.
 	 * @since 5.112.0
 	 */
 	dropOverriddenDeclarations?: boolean;
@@ -3263,7 +3288,7 @@ export interface OptimizationMinimizeCss {
 	 */
 	lowerUnsupported?: boolean;
 	/**
-	 * Give a rule the selectors of a later one printing the same block, and an at-rule the block of a later one stating the same condition, past the rules standing between them. Off by default because it reorders the cascade, so it holds only where nothing between the two declares a property the block being moved does for an element its selectors can match (a rule whose selectors all name other element types, `h3` between two rules for `h1` and `h2`, never can) — a condition between counts for what its own rules declare, while `@layer` and anything else whose declarations cannot be read stands in the way whatever it says. A block repeated at a distance already compresses on its own, so a selector join is taken only where the copy of the block it drops is worth more than twice the selector it writes instead; an at-rule join writes no selector and drops the repeated prelude outright. A named `@layer` is not joined this way — its place in the cascade is where its name is first written, not what its prelude states. `mergeRules` is the safe half of this, joining only what nothing stands between.
+	 * Give a rule the selectors of a later one printing the same block, a rule the declarations of a later one under the same selectors, and an at-rule the block of a later one stating the same condition, past the rules standing between them. Off by default because it reorders the cascade, so it holds only where nothing between the two declares a property the block being moved does for an element its selectors can match (a rule whose selectors all name other element types, `h3` between two rules for `h1` and `h2`, never can) — a condition between counts for what its own rules declare, while `@layer` and anything else whose declarations cannot be read stands in the way whatever it says. A block repeated at a distance already compresses on its own, so a selector join is taken only where the copy of the block it drops is worth more than twice the selector it writes instead; an at-rule join writes no selector and drops the repeated prelude outright. A named `@layer` is not joined this way — its place in the cascade is where its name is first written, not what its prelude states. `mergeRules` is the safe half of this, joining only what nothing stands between; writing a later rule's declarations into an earlier one also needs it on.
 	 * @since 5.111.0
 	 */
 	mergeDistantRules?: boolean;
@@ -3293,6 +3318,11 @@ export interface OptimizationMinimizeCss {
 		[key: string]: NonEmptyString;
 	};
 	/**
+	 * Write the positive `z-index` levels the stylesheet uses as `1`, `2`, `3`, … in the order they stack: `z-index:1000` and `z-index:2000` become `z-index:1` and `z-index:2`. Off by default, because it only keeps the order of the levels this stylesheet writes: a level set anywhere else — another stylesheet, an inline `style`, a script — now stacks against different numbers. Nothing is rebased when any `z-index` is other than an integer or a keyword (a `var()`, a `calc()`), or when a keyframe or a transition (of `all`, of `z-index`, or of a property it does not name) may animate one, since a level between two rebased ones then passes others the rebase moved, a zero or negative level keeps its value, and a `@supports` test keeps the number it asks about.
+	 * @since 5.114.0
+	 */
+	rebaseZIndex?: boolean;
+	/**
 	 * Compute a call into the shorter call naming the same value: `calc()` and every math function over constants, a transform naming one axis or an identity, a gradient's default direction and its implied stops, an easing function that has a keyword, and a filter function given the amount an omitted argument already means. On by default.
 	 * @since 5.110.0
 	 */
@@ -3302,6 +3332,11 @@ export interface OptimizationMinimizeCss {
 	 * @since 5.110.0
 	 */
 	removeDeadRules?: boolean;
+	/**
+	 * Give each `@keyframes` the stylesheet defines a shorter name, and write that name wherever an `animation` or `animation-name` value names it: `@keyframes fadeIn` with `animation:fadeIn 1s` becomes `@keyframes a` with `animation:a 1s`. Off by default, because a name read anywhere else — another stylesheet, an inline `style`, a script setting `animationName` or listening for `animationend` by name — no longer names anything. A name a custom property or a substituted value (`var()`, `env()`, `attr()`) spells is kept, as is one quoted or matching an `animation` keyword, and a new name never takes one the stylesheet already uses.
+	 * @since 5.114.0
+	 */
+	renameKeyframes?: boolean;
 	/**
 	 * Print a style rule's declarations in one order by property family, the properties no family names first where they were written, so blocks setting the same things read alike and compress smaller. Only declarations whose order nothing can see move: two spellings of one property, a shorthand and what it sets, two shorthands sharing a longhand, and a flow-relative side and a physical one keep theirs, and a block holding a property no dataset names or a nested rule is printed as written. On by default.
 	 * @since 5.112.0
@@ -3482,11 +3517,12 @@ export interface OptimizationMinimizeHtml {
 }
 
 /**
- * Options handed as-is to the JavaScript minimizer (terser-compatible). Defaults to `{ compress: { passes: 2 } }`.
+ * Options handed as-is to the JavaScript minimizer, webpack's own, which also reads terser's option names. Defaults to `{ compress: { passes: 2 } }`.
  * @since 5.110.0
  * @additionalProperties
  */
-export type OptimizationMinimizeJavascript = { [key: string]: any };
+export type OptimizationMinimizeJavascript =
+	import("../lib/javascript/syntax-printer").MinifyOptions;
 
 /**
  * Enable minimizing the output, configured per asset type. An absent type is minimized with the defaults; `false` disables minimizing it.
@@ -3525,32 +3561,131 @@ export interface OptimizationMinimizeOptions {
  */
 export interface OptimizationMinimizeXml {
 	/**
+	 * With `convertTransforms`, round the angle each SVG transform turns by to this many decimal places, a whole number from 0 to 15, as svgo's `degPrecision` does, and recompose what remains within `precision`. Off by default because the drawing turns by what the rounding drops.
+	 * @since 5.113.0
+	 */
+	anglePrecision?: number;
+	/**
+	 * Bake each SVG path's `transform` into its path data, rounded to `precision` decimals (3 when unset), scaling a stroke the transform scales. Off by default because rounding moves points; skip paths with IDs, styles, markers, clip paths, masks, filters or `url()` paints, arcs under a skew, and documents with stylesheets, scripts or animations.
+	 * @since 5.113.0
+	 */
+	applyTransforms?: boolean;
+	/**
+	 * Remove SVG IDs nothing in the document references and rename the rest to the shortest names, rewriting `href`, `url()` and ID-list references. Off by default because a reference from outside the document, such as a sprite's `file.svg#icon` or a page's `getElementById`, stops resolving; skip stylesheets, scripts, animations, duplicate IDs, `xml:id` and DTDs.
+	 * @since 5.113.0
+	 */
+	cleanupIds?: boolean;
+	/**
 	 * Collapse SVG groups, hoist identical context-free inherited attributes or move them to sole graphics children, inline validated presentation declarations and remove empty text, unnamed definitions and exact redundant attributes. Off by default because consumers can observe structure and attribute presence; preserve IDs and skip stylesheets, scripts, animations and DTDs.
 	 * @since 5.113.0
 	 */
 	cleanupStructure?: boolean;
 	/**
-	 * Remove whitespace-only text in known SVG containers, preserving text content, foreign content and `xml:space`. Off by default because scripts can observe whitespace nodes.
+	 * Trim every SVG attribute value and collapse each run of whitespace in it to one space, as svgo's `cleanupAttrs` does, `xmlns` included. Off by default because a value whose spaces mean something, such as a `data-` attribute or a namespace name, changes.
+	 * @since 5.113.0
+	 */
+	collapseAttributeWhitespace?: boolean;
+	/**
+	 * Remove whitespace-only text in known SVG containers, under `xml:space` too since that lays out text alone, preserving text content and foreign content, and kept where a stylesheet reads `:empty` or is unread. On by default, since that text renders nothing; `false` keeps it for scripts, and for the stylesheets of a page that inlines the SVG, which read whitespace nodes.
 	 * @since 5.113.0
 	 */
 	collapseWhitespace?: boolean;
+	/**
+	 * Which comments survive. `"some"`, the default, keeps an XML legal notice: a comment opening with `!` or annotated `@license` or `@preserve`; `true` (or `"all"`) keeps every comment and `false` keeps none; a string is read as a regular expression source, and it, a `RegExp` or a `(comment) => boolean` predicate is asked about each comment's own text and keeps the ones it accepts, standing in for the default rule rather than beside it. A `<?…?>` processing instruction is no comment and stays whatever this says. A predicate is handed to the minimizer's worker pool as source, so it must not close over anything.
+	 * @since 5.113.0
+	 */
+	comments?:
+		| ("all" | "some")
+		| RegExp
+		| boolean
+		| string
+		| ((comment: string) => boolean);
+	/**
+	 * With `shortenPathData`, write SVG path cubic curves that stay within `precision` decimals (3 when unset) of one circle as arcs of it, joining neighbors on the same circle, other cubics as quadratics within that error, and nearly flat circular arcs as lines. `"loose"` fits as svgo's `makeArcs` does instead: at a curve's quarter points, against its unrounded ends, writing the rounded radius unchecked, so arcs can stray past the precision. Off by default because the arc is a true circle, not the curve; skip documents with markers, stylesheets, scripts or animations.
+	 * @since 5.113.0
+	 */
+	convertCurvesToArcs?: "loose" | boolean;
 	/**
 	 * Convert leaf SVG lines, polylines and polygons to shorter paths with identical coordinates and vertices, and equal-radius ellipses to circles. Off by default because consumers can observe element types; skip documents with stylesheets, scripts, animations or DTDs.
 	 * @since 5.113.0
 	 */
 	convertShapes?: boolean;
 	/**
+	 * With `shortenNumbers`, recompose each SVG transform list as the shortest list whose matrix matches it within `precision` decimals (3 when unset), such as a `matrix()` becoming `rotate(-45 261.757 -252.243)`. Off by default because the result is rounded, not exact.
+	 * @since 5.113.0
+	 */
+	convertTransforms?: boolean;
+	/**
+	 * With `inlineStyles`, inline rules whose selectors use these pseudo-classes, such as `:hover`, as if they always held, as svgo's `usePseudos` does. Off by default because a style meant for a state then always applies.
+	 * @since 5.113.0
+	 */
+	inlineStylePseudoClasses?: Array</** A pseudo-class, with or without its colon. */ string>;
+	/**
+	 * Move the rules of SVG stylesheets into the style attributes of the elements they match, in cascade order before each element's own, then drop the stylesheets and the classes they named, where every selector uses types, classes, IDs, attributes, tree-structural pseudo-classes or `:not()` and the result is no larger. Off by default because scripts and external CSS can observe classes and stylesheets.
+	 * @since 5.113.0
+	 */
+	inlineStyles?: boolean;
+	/**
+	 * Merge adjacent SVG paths of any shape with the same attributes whose bounds, stroke included, do not overlap, outside IDs, styles, markers, dashes, clips, masks, filters and `url()` paint. Off by default because anti-aliasing can blend a pixel both paths reach differently once merged.
+	 * @since 5.113.0
+	 */
+	mergeDisjointPaths?: boolean;
+	/**
 	 * Merge adjacent disjoint axis-aligned SVG lines with explicit opaque crisp-edge strokes, no fill, dashes or markers. Skip compositing, transformed or ID-bearing ancestors; identical paint remains eligible during color cleanup. Off by default because consumers can observe element boundaries; skip stylesheets, scripts, animations and DTDs.
 	 * @since 5.113.0
 	 */
 	mergePaths?: boolean;
+	/**
+	 * Round SVG geometry, path data, transforms and presentation numbers to this many decimal places, a whole number from 0 to 15, wherever `shortenNumbers` and `shortenPathData` shorten them. Path points round where they land, so error never accumulates, and curves and arcs that draw straight lines become lines. Off by default because rounding moves geometry; svgo rounds to 3.
+	 * @since 5.113.0
+	 */
+	precision?: number;
+	/**
+	 * Remove attributes matching `element:attribute:value` patterns, each part a case-insensitive regular expression matched whole, `*` matching anything; a missing element or value part matches any. Off by default because only the author knows which attributes the image can lose.
+	 * @since 5.113.0
+	 */
+	removeAttributes?: Array</** An `element:attribute:value` pattern of attributes to remove. */ string>;
+	/**
+	 * Write an SVG element's `xml:lang` as `lang` in place of a `lang` it overrides; `"unsafe"` drops `xml:lang` instead, as svgo's `removeUnsafe` does, losing the language it names. Off by default because SVG 1.1 readers know only `xml:lang`.
+	 * @since 5.113.0
+	 */
+	removeDeprecatedAttributes?: "unsafe" | boolean;
+	/**
+	 * Remove SVG `desc` elements. Off by default because they describe the image for assistive technology.
+	 * @since 5.113.0
+	 */
+	removeDescriptions?: boolean;
+	/**
+	 * Remove the root SVG element's `width` and `height`, moving plain ones into a missing `viewBox`, so the image scales to whatever box it is placed in. Off by default because the image loses its intrinsic size.
+	 * @since 5.113.0
+	 */
+	removeDimensions?: boolean;
+	/**
+	 * Remove a DOCTYPE without an internal subset where no entity reference needs one. Off by default because a validating consumer reads the DTD it names.
+	 * @since 5.113.0
+	 */
+	removeDoctype?: boolean;
 	/**
 	 * Remove elements and attributes in known editor namespaces within SVG, preserving namespace declarations and unrelated XML data. Off by default because editor data may be needed to edit the image.
 	 * @since 5.113.0
 	 */
 	removeEditorData?: boolean;
 	/**
-	 * Remove empty `class`, `id` and `style` attributes on SVG elements unless the DTD declares them. Off by default because selectors and scripts can observe attribute presence.
+	 * Remove elements with one of these IDs or classes, with their content. Off by default because only the author knows which elements the image can lose.
+	 * @since 5.113.0
+	 */
+	removeElements?: {
+		/**
+		 * Classes whose elements are removed.
+		 */
+		class?: Array</** A class whose elements are removed. */ string>;
+		/**
+		 * IDs whose elements are removed.
+		 */
+		id?: Array</** An ID whose element is removed. */ string>;
+	};
+	/**
+	 * Remove empty `class`, `id` and `style` attributes on SVG elements unless the DTD declares them, and other unprefixed empty SVG attributes that read as absent, keeping links, languages, conditional tests, ARIA, data and event attributes. Off by default because selectors and scripts can observe attribute presence.
 	 * @since 5.113.0
 	 */
 	removeEmptyAttributes?: boolean;
@@ -3560,32 +3695,77 @@ export interface OptimizationMinimizeXml {
 	 */
 	removeEmptyElements?: boolean;
 	/**
+	 * Remove ID-free SVG content that renders nothing: `display="none"`, zero opacity outside clip paths, zero-size rectangles, circles, ellipses and images, paths and point lists that draw nothing, shapes that paint neither fill nor stroke, uses of what draws nothing, `tref` elements without a reference, and subtrees under `visibility="hidden"` that never set it back. Off by default because such content can still be read, and zero opacity still receives pointer events; skip what a style, a `switch` or (for opacity and sizes) an ancestor's filter, mask or clip path can observe, and documents with stylesheets, scripts, animations or DTDs.
+	 * @since 5.113.0
+	 */
+	removeHiddenElements?: boolean;
+	/**
 	 * Remove SVG `metadata` elements and their contents, preserving `title`, `desc` and the document element. Off by default because metadata can carry licensing and application data.
 	 * @since 5.113.0
 	 */
 	removeMetadata?: boolean;
 	/**
-	 * Remove unused prefixed namespace declarations within SVG, preserving default namespaces and prefixes referenced in names or content. Off by default because scripts can observe namespace declarations.
+	 * Remove unnamed SVG paths whose bounds, stroke included, lie wholly outside the root `viewBox`, outside transforms, filters, markers and styles. Off by default because a viewport of another aspect ratio letterboxes the `viewBox` and shows what lies past it.
+	 * @since 5.113.0
+	 */
+	removeOffCanvasPaths?: boolean;
+	/**
+	 * Remove SVG `image` elements referencing JPEG, PNG or GIF images. Off by default because those images disappear from the drawing.
+	 * @since 5.113.0
+	 */
+	removeRasterImages?: boolean;
+	/**
+	 * Remove `script` elements, event handler and `srcdoc` attributes, `javascript:` and `vbscript:` URLs and links to HTML or SVG `data:` documents, for SVG that must not run code. Off by default because the image loses its behavior.
+	 * @since 5.113.0
+	 */
+	removeScripts?: boolean;
+	/**
+	 * Remove SVG `title` elements. Off by default because they name the image for assistive technology and tooltips.
+	 * @since 5.113.0
+	 */
+	removeTitles?: boolean;
+	/**
+	 * Remove unprefixed attributes that no SVG, ARIA or animation specification defines from the SVG elements, keeping `data-`, `aria-`, `role` and event handler attributes; `"unsafe"` drops `role` too, as svgo does by default, though assistive technology reads it. Off by default because scripts and CSS outside the document can read them; skip documents with stylesheets or scripts.
+	 * @since 5.113.0
+	 */
+	removeUnknownAttributes?: "unsafe" | boolean;
+	/**
+	 * Remove SVG-namespace elements that no SVG specification defines, with their content, which renders nothing; a `switch` child stays. Off by default because scripts and CSS selectors outside the document can still find them.
+	 * @since 5.113.0
+	 */
+	removeUnknownElements?: boolean;
+	/**
+	 * Remove unused prefixed namespace declarations within SVG, preserving default namespaces and prefixes referenced in names or content. On by default, since no name uses them; `false` keeps them for scripts that read namespace declarations.
 	 * @since 5.113.0
 	 */
 	removeUnusedNamespaces?: boolean;
+	/**
+	 * Remove the root SVG element's `viewBox` where it restates its plain `width` and `height`. Off by default because the image then no longer scales when CSS gives it another size.
+	 * @since 5.113.0
+	 */
+	removeViewBox?: boolean;
+	/**
+	 * Spell `xlink:href` as the SVG 2 `href` where an element has no `href`, a link's `xlink:show` as `target` and an `xlink:title` as a `title` child, and drop `xlink:type="simple"`, so the XLink namespace declaration can go. Off by default because browsers before SVG 2 read only `xlink:href`.
+	 * @since 5.113.0
+	 */
+	removeXlink?: boolean;
 	/**
 	 * Reuse unidentified duplicate leaf SVG paths without transforms through existing IDs and SVG 2 href references, preserving IDs and target element types. Require explicit context-free fill and stroke; compare identical authored paint before color cleanup. Off by default because consumers can observe element types; skip stylesheets, scripts, animations, duplicate IDs and DTDs.
 	 * @since 5.113.0
 	 */
 	reusePaths?: boolean;
 	/**
-	 * Shorten opaque SVG presentation colors using the CSS minifier, preserving paint servers, contextual colors and DTD-declared values. Off by default because selectors and scripts can observe attribute spelling.
+	 * Shorten opaque SVG presentation colors using the CSS minifier, preserving paint servers, contextual colors and DTD-declared values. On by default, as `minimize.html` normalizes attribute spellings; `false` keeps the source spelling where a selector or script reads it.
 	 * @since 5.113.0
 	 */
 	shortenColors?: boolean;
 	/**
-	 * Shorten SVG geometry and transform decimals and separators without rounding, changing units or rewriting exponent notation. Preserve DTD-declared values; off by default because selectors and scripts can observe attribute spelling.
+	 * Shorten SVG geometry and transform decimals and separators without rounding, changing units or rewriting exponent notation. Preserve DTD-declared values. On by default, as `minimize.html` normalizes attribute spellings; `false` keeps the source spelling where a selector or script reads it.
 	 * @since 5.113.0
 	 */
 	shortenNumbers?: boolean;
 	/**
-	 * Compact SVG path numbers, repeated commands and separators without rounding or changing segments, preserving arc flags and DTD-declared values. Off by default because selectors and scripts can observe attribute spelling.
+	 * Compact SVG path numbers, repeated commands and separators without rounding, preserving arc flags and DTD-declared values; drop segments that draw nothing, such as a line back to the start before `z`, where no marker, stylesheet, script, animation or ID can observe them. On by default, as `minimize.html` normalizes attribute spellings; `false` keeps the source spelling where a selector or script reads it.
 	 * @since 5.113.0
 	 */
 	shortenPathData?: boolean;
@@ -4024,7 +4204,7 @@ export type OptimizationSplitChunksSizes =
  */
 export interface Output {
 	/**
-	 * Where files may be written, copied and cleaned outside of 'output.path'. 'true' allows anywhere, 'false' nowhere, and a list allows only inside those directories. When unset, assets plugins emit there are still written (refused with 'experiments.futureDefaults'), while 'output.copy' and 'output.clean' stay inside 'output.path'.
+	 * Where files may be written, copied and cleaned outside of 'output.path'. 'true' allows anywhere, 'false' nowhere, and a list allows only inside those directories. When unset, assets plugins emit and 'output.copy' copies there are still written, and 'output.clean' removes them once stale, each with a warning (refused with 'experiments.futureDefaults').
 	 * @since 5.113.0
 	 */
 	allowOutside?: AllowOutside;
@@ -4423,7 +4603,7 @@ export type OutputModule = boolean;
  */
 export interface OutputNormalized {
 	/**
-	 * Where files may be written, copied and cleaned outside of 'output.path'. 'true' allows anywhere, 'false' nowhere, and a list allows only inside those directories. When unset, assets plugins emit there are still written (refused with 'experiments.futureDefaults'), while 'output.copy' and 'output.clean' stay inside 'output.path'.
+	 * Where files may be written, copied and cleaned outside of 'output.path'. 'true' allows anywhere, 'false' nowhere, and a list allows only inside those directories. When unset, assets plugins emit and 'output.copy' copies there are still written, and 'output.clean' removes them once stale, each with a warning (refused with 'experiments.futureDefaults').
 	 * @since 5.113.0
 	 */
 	allowOutside?: AllowOutside;
@@ -5204,7 +5384,6 @@ export type ResolvePluginInstance =
 			 * The run point of the plugin, required method.
 			 */
 			apply: (arg0: import("enhanced-resolve").Resolver) => void;
-			[key: string]: any;
 	  }
 	| ((
 			this: import("enhanced-resolve").Resolver,
@@ -5424,7 +5603,7 @@ export interface RuleSetRule {
 	/**
 	 * The options for the module generator.
 	 */
-	generator?: { [key: string]: any };
+	generator?: import("../lib/module/NormalModuleFactory").RuleSetGeneratorOptions;
 	/**
 	 * Match the module resource against glob patterns, `!` in front of a pattern excludes it. Combines with `test`, `include` and `exclude`.
 	 * @since 5.110.0
@@ -5467,7 +5646,7 @@ export interface RuleSetRule {
 	 * Options for parsing.
 	 * @additionalProperties
 	 */
-	parser?: { [key: string]: any };
+	parser?: import("../lib/module/NormalModuleFactory").RuleSetParserOptions;
 	/**
 	 * Match the import phase of the dependency.
 	 */
@@ -6102,32 +6281,11 @@ export type Target =
 	| NonEmptyString;
 
 /**
- * Options for running loaders on the worker threads.
- */
-export interface ThreadsLoadersOptions {
-	/**
-	 * Number of loader jobs a thread runs at once. Defaults to `20`; the CPU part still runs one at a time.
-	 * @since 5.113.0
-	 */
-	parallelJobs?: PositiveNumber;
-	/**
-	 * Milliseconds an idle thread survives after a loader job. Defaults to `500`.
-	 * @since 5.113.0
-	 */
-	poolTimeout?: NonNegativeNumber;
-}
-
-/**
  * Options for running CPU-heavy plugin work on the worker threads webpack keeps for a compiler.
  */
 export interface ThreadsOptions {
 	/**
-	 * Options for running loaders on the worker threads.
-	 * @since 5.113.0
-	 */
-	loaders?: ThreadsLoadersOptions;
-	/**
-	 * Number of worker threads. Defaults to one less than the number of CPUs; `0` runs the work on the main thread.
+	 * Number of worker threads, at most one less than the number of CPUs, which is also the default; `0` runs the work on the main thread.
 	 * @since 5.113.0
 	 */
 	max?: NonNegativeNumber;
@@ -6460,7 +6618,6 @@ export interface WebpackPluginInstance {
 	 * The run point of the plugin, required method.
 	 */
 	apply: import("../lib/webpack").WebpackPluginInstanceApplyFunction;
-	[key: string]: any;
 }
 
 /**

@@ -18,7 +18,9 @@ The backward compatibility (non-HTTP2 client) improves with bigger `maxSize`, as
 const path = require("path");
 const webpack = require("../../");
 
-/** @type {import("webpack").Configuration} */
+/** @import { Configuration } from "webpack" */
+
+/** @type {Configuration} */
 const config = {
 	// mode: "development" || "production",
 	entry: "./example",
@@ -49,11 +51,11 @@ module.exports = config;
 ## Unoptimized
 
 ```
-asset 8af6e045276ae5a06364.js 38.1 KiB [emitted] [immutable] (name: main)
+asset 5c7b051384624840ef33.js 38.1 KiB [emitted] [immutable] (name: main)
 asset ab099c378697954b5655.js 12.9 KiB [emitted] [immutable]
-chunk (runtime: main) 8af6e045276ae5a06364.js (main) 17.8 KiB (javascript) 4.78 KiB (runtime) [entry] [rendered]
+chunk (runtime: main) 5c7b051384624840ef33.js (main) 17.8 KiB (javascript) 4.72 KiB (runtime) [entry] [rendered]
   > ./example main
-  runtime modules 4.78 KiB 6 modules
+  runtime modules 4.72 KiB 6 modules
   dependent modules 17.8 KiB [dependent] 2 modules
   ./example.js 42 bytes [built] [code generated]
 chunk (runtime: main) ab099c378697954b5655.js 8.48 KiB [rendered]
@@ -66,15 +68,15 @@ webpack X.X.X compiled successfully
 ## Production mode
 
 ```
-asset cdf8ffefb6d35cdce0a4.js 9.38 KiB [emitted] [immutable] [minimized] (name: main) 1 related asset
-asset 98f11791a74d4faf3670.js 3.89 KiB [emitted] [immutable] [minimized] 1 related asset
-chunk (runtime: main) 98f11791a74d4faf3670.js 8.48 KiB [rendered]
+asset a041e2751e3d7f653dcf.js 9.31 KiB [emitted] [immutable] [minimized] (name: main) 1 related asset
+asset 62c951b680dd45d4781c.js 3.88 KiB [emitted] [immutable] [minimized] 1 related asset
+chunk (runtime: main) 62c951b680dd45d4781c.js 8.48 KiB [rendered]
   > react-dom ./example.js 2:0-22
   dependent modules 7.15 KiB [dependent] 1 module
   ../../node_modules/react-dom/index.js 1.33 KiB [built] [code generated]
-chunk (runtime: main) cdf8ffefb6d35cdce0a4.js (main) 17.8 KiB (javascript) 4.78 KiB (runtime) [entry] [rendered]
+chunk (runtime: main) a041e2751e3d7f653dcf.js (main) 17.8 KiB (javascript) 4.72 KiB (runtime) [entry] [rendered]
   > ./example main
-  runtime modules 4.78 KiB 6 modules
+  runtime modules 4.72 KiB 6 modules
   dependent modules 17.8 KiB [dependent] 2 modules
   ./example.js 42 bytes [built] [code generated]
 webpack X.X.X compiled successfully

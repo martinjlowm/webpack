@@ -1,10 +1,13 @@
 "use strict";
 
-const acornParse = require("./internals/acorn-parse.js");
-const meriyahParse = require("./internals/meriyah-parse.js");
-const oxcParse = require("./internals/oxc-parse.js");
+const acornParse = require("./internals/acorn-parse");
+const meriyahParse = require("./internals/meriyah-parse");
+const oxcParse = require("./internals/oxc-parse");
+const swcNextParse = require("./internals/swc-next-parse.mjs").default;
 
-/** @type {import("webpack").Configuration[]} */
+/** @import { Configuration } from "webpack" */
+
+/** @type {Configuration[]} */
 const config = [
 	// oxc
 	{
@@ -31,6 +34,23 @@ const config = [
 			// 		}
 			// 	}
 			// ]
+		}
+	},
+	// swc-next
+	{
+		mode: "production",
+		optimization: {
+			chunkIds: "deterministic"
+		},
+		output: {
+			filename: "swc-next.[name].js"
+		},
+		module: {
+			parser: {
+				javascript: {
+					parse: swcNextParse
+				}
+			}
 		}
 	},
 	// meriyah

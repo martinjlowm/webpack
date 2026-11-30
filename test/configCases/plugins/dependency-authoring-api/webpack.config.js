@@ -2,10 +2,10 @@
 
 const PLUGIN_NAME = "DependencyAuthoringApiPlugin";
 
-/** @typedef {import("../../../../").Compiler} Compiler */
-/** @typedef {import("../../../../").javascript.JavascriptParser} JavascriptParser */
+/** @import { Compiler, javascript, Configuration } from "../../../../" */
+/** @typedef {javascript.JavascriptParser} JavascriptParser */
 /** @typedef {Compiler["webpack"]} WebpackApi */
-/** @typedef {import("webpack-sources").ReplaceSource} ReplaceSource */
+/** @import { ReplaceSource } from "webpack-sources" */
 
 /** @type {undefined | EXPECTED_ANY} */
 let cached;
@@ -147,7 +147,7 @@ class DependencyAuthoringApiPlugin {
 	}
 }
 
-/** @type {import("../../../../").Configuration} */
+/** @type {Configuration} */
 module.exports = {
 	plugins: [new DependencyAuthoringApiPlugin()]
 };

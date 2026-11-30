@@ -12,9 +12,9 @@ const fs = require("fs");
 const path = require("path");
 const zlib = require("zlib");
 const webpack = require("..");
-const { DEFAULTS } = require("../lib/config/defaults");
 const ConcatenatedModule = require("../lib/optimize/ConcatenatedModule");
 const { makePathsRelative } = require("../lib/util/identifier");
+const httpUrlServers = require("./configCases/asset-modules/http-url/server");
 const browserslistConfigPackages = require("./helpers/browserslistConfigPackages");
 const codeSizeBaselineDrift = require("./helpers/codeSizeBaselineDrift");
 const codeSizeCommitLink = require("./helpers/codeSizeCommitLink");
@@ -34,8 +34,8 @@ const prepareOptions = require("./helpers/prepareOptions");
  * } from ".."
  */
 
-/** @import LibCompilation from "../lib/Compilation" */
-/** @import LibModule from "../lib/module/Module" */
+/** @import LibCompilation from "../lib/Compilation.js" */
+/** @import LibModule from "../lib/module/Module.js" */
 
 /** @typedef {"raw" | "gzip" | "brotli" | "zstd"} Metric */
 /** @typedef {Record<Metric, number>} Metrics */
@@ -440,8 +440,7 @@ const collectInput = (compilation, input, digests) => {
 const closeCompiler = (compiler) =>
 	new Promise((resolve) => {
 		const done = () => resolve();
-		if ("compilers" in compiler) compiler.close(done);
-		else compiler.close(done);
+		compiler.close(done);
 	});
 
 /**
@@ -457,11 +456,6 @@ const measureCase = async ({ category, name, directory: testDirectory }) => {
 	// A few cases write into the output directory from a compiler hook, before
 	// webpack itself has created it.
 	fs.mkdirSync(outputDirectory, { recursive: true });
-
-	// `experiments.futureDefaults` flips this process-wide default, so every later
-	// case in the same worker hashes its module ids differently and changes size for
-	// no reason. Restored after the build, so a case is measured as if built alone.
-	const hashFunction = DEFAULTS.HASH_FUNCTION;
 
 	/** @type {CaseResult} */
 	const result = {
@@ -566,8 +560,7 @@ const measureCase = async ({ category, name, directory: testDirectory }) => {
 					if (err) return reject(err);
 					resolve(/** @type {Stats | MultiStats} */ (stats));
 				};
-				if ("compilers" in activeCompiler) activeCompiler.run(done);
-				else activeCompiler.run(done);
+				activeCompiler.run(done);
 			})
 		);
 
@@ -601,7 +594,6 @@ const measureCase = async ({ category, name, directory: testDirectory }) => {
 		result.compilers = {};
 		result.metrics = createMetrics();
 	} finally {
-		DEFAULTS.HASH_FUNCTION = hashFunction;
 		// Also on the error path: an unclosed compiler holds its caches for the
 		// rest of the worker's life, and a case that set a fixture up has to be
 		// given the chance to remove it again.
@@ -1641,6 +1633,8 @@ const run = async () => {
 	// Outside jest, so the globalSetup that writes them for the test suites is
 	// not what puts the `ecmaVersion` cases' browserslist packages in place.
 	browserslistConfigPackages.create();
+	// nor what serves the `http-url` cases' fetches
+	await httpUrlServers.start();
 	console.log(`Measuring ${cases.length} case(s)…`);
 
 	/** @type {Record<string, CaseResult>} */
@@ -1674,6 +1668,7 @@ const run = async () => {
 	}
 
 	browserslistConfigPackages.remove();
+	httpUrlServers.stop();
 
 	const totals = createMetrics();
 	/** @type {Record<string, CaseResult>} */

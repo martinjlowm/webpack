@@ -1118,49 +1118,23 @@ Object {
     "multiple": false,
     "simpleType": "boolean",
   },
-  "experiments-threads-loaders-parallel-jobs": Object {
-    "configs": Array [
-      Object {
-        "description": "Number of loader jobs a thread runs at once. Defaults to \`20\`; the CPU part still runs one at a time.",
-        "multiple": false,
-        "path": "experiments.threads.loaders.parallelJobs",
-        "type": "number",
-      },
-    ],
-    "description": "Number of loader jobs a thread runs at once. Defaults to \`20\`; the CPU part still runs one at a time.",
-    "multiple": false,
-    "simpleType": "number",
-  },
-  "experiments-threads-loaders-pool-timeout": Object {
-    "configs": Array [
-      Object {
-        "description": "Milliseconds an idle thread survives after a loader job. Defaults to \`500\`.",
-        "multiple": false,
-        "path": "experiments.threads.loaders.poolTimeout",
-        "type": "number",
-      },
-    ],
-    "description": "Milliseconds an idle thread survives after a loader job. Defaults to \`500\`.",
-    "multiple": false,
-    "simpleType": "number",
-  },
   "experiments-threads-max": Object {
     "configs": Array [
       Object {
-        "description": "Number of worker threads. Defaults to one less than the number of CPUs; \`0\` runs the work on the main thread.",
+        "description": "Number of worker threads, at most one less than the number of CPUs, which is also the default; \`0\` runs the work on the main thread.",
         "multiple": false,
         "path": "experiments.threads.max",
         "type": "number",
       },
     ],
-    "description": "Number of worker threads. Defaults to one less than the number of CPUs; \`0\` runs the work on the main thread.",
+    "description": "Number of worker threads, at most one less than the number of CPUs, which is also the default; \`0\` runs the work on the main thread.",
     "multiple": false,
     "simpleType": "number",
   },
   "experiments-typescript": Object {
     "configs": Array [
       Object {
-        "description": "Enable the built-in TypeScript support only when Node.js supports it (>= 22.6) and no loader is registered for TypeScript files.",
+        "description": "Enable the built-in TypeScript support only when no loader is registered for TypeScript files.",
         "multiple": false,
         "path": "experiments.typescript",
         "type": "enum",
@@ -1175,7 +1149,7 @@ Object {
         "type": "boolean",
       },
     ],
-    "description": "Enable the built-in TypeScript support only when Node.js supports it (>= 22.6) and no loader is registered for TypeScript files. Enable/disable the built-in TypeScript support.",
+    "description": "Enable the built-in TypeScript support only when no loader is registered for TypeScript files. Enable/disable the built-in TypeScript support.",
     "multiple": false,
     "simpleType": "string",
   },
@@ -4840,6 +4814,23 @@ Object {
     "multiple": false,
     "simpleType": "boolean",
   },
+  "module-parser-javascript-auto-classic-worker": Object {
+    "configs": Array [
+      Object {
+        "description": "How \`output.module\` builds a worker created with \`type: \\"classic\\"\`: \\"module\\" rewrites it to a module worker, \\"preserve\\" keeps it a classic script, which can call \`importScripts()\`.",
+        "multiple": false,
+        "path": "module.parser.javascript/auto.classicWorker",
+        "type": "enum",
+        "values": Array [
+          "module",
+          "preserve",
+        ],
+      },
+    ],
+    "description": "How \`output.module\` builds a worker created with \`type: \\"classic\\"\`: \\"module\\" rewrites it to a module worker, \\"preserve\\" keeps it a classic script, which can call \`importScripts()\`.",
+    "multiple": false,
+    "simpleType": "string",
+  },
   "module-parser-javascript-auto-commonjs": Object {
     "configs": Array [
       Object {
@@ -6081,6 +6072,23 @@ Object {
     "multiple": false,
     "simpleType": "boolean",
   },
+  "module-parser-javascript-classic-worker": Object {
+    "configs": Array [
+      Object {
+        "description": "How \`output.module\` builds a worker created with \`type: \\"classic\\"\`: \\"module\\" rewrites it to a module worker, \\"preserve\\" keeps it a classic script, which can call \`importScripts()\`.",
+        "multiple": false,
+        "path": "module.parser.javascript.classicWorker",
+        "type": "enum",
+        "values": Array [
+          "module",
+          "preserve",
+        ],
+      },
+    ],
+    "description": "How \`output.module\` builds a worker created with \`type: \\"classic\\"\`: \\"module\\" rewrites it to a module worker, \\"preserve\\" keeps it a classic script, which can call \`importScripts()\`.",
+    "multiple": false,
+    "simpleType": "string",
+  },
   "module-parser-javascript-commonjs": Object {
     "configs": Array [
       Object {
@@ -6180,6 +6188,23 @@ Object {
     "description": "Enable/disable special handling for browserify bundles.",
     "multiple": false,
     "simpleType": "boolean",
+  },
+  "module-parser-javascript-dynamic-classic-worker": Object {
+    "configs": Array [
+      Object {
+        "description": "How \`output.module\` builds a worker created with \`type: \\"classic\\"\`: \\"module\\" rewrites it to a module worker, \\"preserve\\" keeps it a classic script, which can call \`importScripts()\`.",
+        "multiple": false,
+        "path": "module.parser.javascript/dynamic.classicWorker",
+        "type": "enum",
+        "values": Array [
+          "module",
+          "preserve",
+        ],
+      },
+    ],
+    "description": "How \`output.module\` builds a worker created with \`type: \\"classic\\"\`: \\"module\\" rewrites it to a module worker, \\"preserve\\" keeps it a classic script, which can call \`importScripts()\`.",
+    "multiple": false,
+    "simpleType": "string",
   },
   "module-parser-javascript-dynamic-commonjs": Object {
     "configs": Array [
@@ -7564,6 +7589,23 @@ Object {
     "description": "Enable/disable special handling for browserify bundles.",
     "multiple": false,
     "simpleType": "boolean",
+  },
+  "module-parser-javascript-esm-classic-worker": Object {
+    "configs": Array [
+      Object {
+        "description": "How \`output.module\` builds a worker created with \`type: \\"classic\\"\`: \\"module\\" rewrites it to a module worker, \\"preserve\\" keeps it a classic script, which can call \`importScripts()\`.",
+        "multiple": false,
+        "path": "module.parser.javascript/esm.classicWorker",
+        "type": "enum",
+        "values": Array [
+          "module",
+          "preserve",
+        ],
+      },
+    ],
+    "description": "How \`output.module\` builds a worker created with \`type: \\"classic\\"\`: \\"module\\" rewrites it to a module worker, \\"preserve\\" keeps it a classic script, which can call \`importScripts()\`.",
+    "multiple": false,
+    "simpleType": "string",
   },
   "module-parser-javascript-esm-commonjs": Object {
     "configs": Array [
@@ -11363,6 +11405,28 @@ Object {
     "multiple": false,
     "simpleType": "boolean",
   },
+  "optimization-concatenate-modules-cross-chunk-imports": Object {
+    "configs": Array [
+      Object {
+        "description": "Link ES modules that other chunks import with native 'import'/'export' instead of the module registry, where evaluation order allows it and the output doesn't grow; 'always' links regardless of size. Applies to 'output.module' builds only. Defaults to 'false'.",
+        "multiple": false,
+        "path": "optimization.concatenateModules.crossChunkImports",
+        "type": "enum",
+        "values": Array [
+          "always",
+        ],
+      },
+      Object {
+        "description": "Link ES modules that other chunks import with native 'import'/'export' instead of the module registry, where evaluation order allows it and the output doesn't grow; 'always' links regardless of size. Applies to 'output.module' builds only. Defaults to 'false'.",
+        "multiple": false,
+        "path": "optimization.concatenateModules.crossChunkImports",
+        "type": "boolean",
+      },
+    ],
+    "description": "Link ES modules that other chunks import with native 'import'/'export' instead of the module registry, where evaluation order allows it and the output doesn't grow; 'always' links regardless of size. Applies to 'output.module' builds only. Defaults to 'false'.",
+    "multiple": false,
+    "simpleType": "string",
+  },
   "optimization-emit-on-errors": Object {
     "configs": Array [
       Object {
@@ -11613,13 +11677,13 @@ Object {
   "optimization-minimize-css-drop-overridden-declarations": Object {
     "configs": Array [
       Object {
-        "description": "Drop a declaration a later one in the same block overrides even where no target is selected, assuming the engines shipping today: wherever Chromium, Gecko and WebKit each read the later value. Off by default. With a \`browserslist\` target this is already done wherever every browser it names is known to read the later value, so the option only widens the case where no target is selected and there are no engines to name — which is what csso and cssnano do unconditionally. What it gives up is the fallback pair: \`color:#c65d06;color:lab(50% 100 -100)\` loses the hex, so an engine that cannot read \`lab()\` is left with nothing. A selection naming a browser the compat tables do not cover is still answered for the whole of it rather than by this option, since naming a browser states a target the option does not override.",
+        "description": "Drop a declaration a later one in the same block overrides even where no target is selected, assuming the engines shipping today: wherever Chromium, Gecko and WebKit each read the later value. Off by default. With a \`browserslist\` target this is already done wherever every browser it names is known to read the later value, so the option only widens the case where no target is selected and there are no engines to name — which is what csso and cssnano do unconditionally. What it gives up is the fallback pair: \`color:#c65d06;color:lab(50% 100 -100)\` loses the hex, so an engine that cannot read \`lab()\` is left with nothing. A \`margin\` or \`padding\` written in CSS 2.1 lengths also drops an earlier declaration of a longhand it sets: \`margin-top:1px;margin:0\` becomes \`margin:0\`. A selection naming a browser the compat tables do not cover is still answered for the whole of it rather than by this option, since naming a browser states a target the option does not override.",
         "multiple": false,
         "path": "optimization.minimize.css.dropOverriddenDeclarations",
         "type": "boolean",
       },
     ],
-    "description": "Drop a declaration a later one in the same block overrides even where no target is selected, assuming the engines shipping today: wherever Chromium, Gecko and WebKit each read the later value. Off by default. With a \`browserslist\` target this is already done wherever every browser it names is known to read the later value, so the option only widens the case where no target is selected and there are no engines to name — which is what csso and cssnano do unconditionally. What it gives up is the fallback pair: \`color:#c65d06;color:lab(50% 100 -100)\` loses the hex, so an engine that cannot read \`lab()\` is left with nothing. A selection naming a browser the compat tables do not cover is still answered for the whole of it rather than by this option, since naming a browser states a target the option does not override.",
+    "description": "Drop a declaration a later one in the same block overrides even where no target is selected, assuming the engines shipping today: wherever Chromium, Gecko and WebKit each read the later value. Off by default. With a \`browserslist\` target this is already done wherever every browser it names is known to read the later value, so the option only widens the case where no target is selected and there are no engines to name — which is what csso and cssnano do unconditionally. What it gives up is the fallback pair: \`color:#c65d06;color:lab(50% 100 -100)\` loses the hex, so an engine that cannot read \`lab()\` is left with nothing. A \`margin\` or \`padding\` written in CSS 2.1 lengths also drops an earlier declaration of a longhand it sets: \`margin-top:1px;margin:0\` becomes \`margin:0\`. A selection naming a browser the compat tables do not cover is still answered for the whole of it rather than by this option, since naming a browser states a target the option does not override.",
     "multiple": false,
     "simpleType": "boolean",
   },
@@ -11677,13 +11741,13 @@ Object {
   "optimization-minimize-css-merge-distant-rules": Object {
     "configs": Array [
       Object {
-        "description": "Give a rule the selectors of a later one printing the same block, and an at-rule the block of a later one stating the same condition, past the rules standing between them. Off by default because it reorders the cascade, so it holds only where nothing between the two declares a property the block being moved does for an element its selectors can match (a rule whose selectors all name other element types, \`h3\` between two rules for \`h1\` and \`h2\`, never can) — a condition between counts for what its own rules declare, while \`@layer\` and anything else whose declarations cannot be read stands in the way whatever it says. A block repeated at a distance already compresses on its own, so a selector join is taken only where the copy of the block it drops is worth more than twice the selector it writes instead; an at-rule join writes no selector and drops the repeated prelude outright. A named \`@layer\` is not joined this way — its place in the cascade is where its name is first written, not what its prelude states. \`mergeRules\` is the safe half of this, joining only what nothing stands between.",
+        "description": "Give a rule the selectors of a later one printing the same block, a rule the declarations of a later one under the same selectors, and an at-rule the block of a later one stating the same condition, past the rules standing between them. Off by default because it reorders the cascade, so it holds only where nothing between the two declares a property the block being moved does for an element its selectors can match (a rule whose selectors all name other element types, \`h3\` between two rules for \`h1\` and \`h2\`, never can) — a condition between counts for what its own rules declare, while \`@layer\` and anything else whose declarations cannot be read stands in the way whatever it says. A block repeated at a distance already compresses on its own, so a selector join is taken only where the copy of the block it drops is worth more than twice the selector it writes instead; an at-rule join writes no selector and drops the repeated prelude outright. A named \`@layer\` is not joined this way — its place in the cascade is where its name is first written, not what its prelude states. \`mergeRules\` is the safe half of this, joining only what nothing stands between; writing a later rule's declarations into an earlier one also needs it on.",
         "multiple": false,
         "path": "optimization.minimize.css.mergeDistantRules",
         "type": "boolean",
       },
     ],
-    "description": "Give a rule the selectors of a later one printing the same block, and an at-rule the block of a later one stating the same condition, past the rules standing between them. Off by default because it reorders the cascade, so it holds only where nothing between the two declares a property the block being moved does for an element its selectors can match (a rule whose selectors all name other element types, \`h3\` between two rules for \`h1\` and \`h2\`, never can) — a condition between counts for what its own rules declare, while \`@layer\` and anything else whose declarations cannot be read stands in the way whatever it says. A block repeated at a distance already compresses on its own, so a selector join is taken only where the copy of the block it drops is worth more than twice the selector it writes instead; an at-rule join writes no selector and drops the repeated prelude outright. A named \`@layer\` is not joined this way — its place in the cascade is where its name is first written, not what its prelude states. \`mergeRules\` is the safe half of this, joining only what nothing stands between.",
+    "description": "Give a rule the selectors of a later one printing the same block, a rule the declarations of a later one under the same selectors, and an at-rule the block of a later one stating the same condition, past the rules standing between them. Off by default because it reorders the cascade, so it holds only where nothing between the two declares a property the block being moved does for an element its selectors can match (a rule whose selectors all name other element types, \`h3\` between two rules for \`h1\` and \`h2\`, never can) — a condition between counts for what its own rules declare, while \`@layer\` and anything else whose declarations cannot be read stands in the way whatever it says. A block repeated at a distance already compresses on its own, so a selector join is taken only where the copy of the block it drops is worth more than twice the selector it writes instead; an at-rule join writes no selector and drops the repeated prelude outright. A named \`@layer\` is not joined this way — its place in the cascade is where its name is first written, not what its prelude states. \`mergeRules\` is the safe half of this, joining only what nothing stands between; writing a later rule's declarations into an earlier one also needs it on.",
     "multiple": false,
     "simpleType": "boolean",
   },
@@ -11726,6 +11790,19 @@ Object {
     "multiple": false,
     "simpleType": "boolean",
   },
+  "optimization-minimize-css-rebase-zindex": Object {
+    "configs": Array [
+      Object {
+        "description": "Write the positive \`z-index\` levels the stylesheet uses as \`1\`, \`2\`, \`3\`, … in the order they stack: \`z-index:1000\` and \`z-index:2000\` become \`z-index:1\` and \`z-index:2\`. Off by default, because it only keeps the order of the levels this stylesheet writes: a level set anywhere else — another stylesheet, an inline \`style\`, a script — now stacks against different numbers. Nothing is rebased when any \`z-index\` is other than an integer or a keyword (a \`var()\`, a \`calc()\`), or when a keyframe or a transition (of \`all\`, of \`z-index\`, or of a property it does not name) may animate one, since a level between two rebased ones then passes others the rebase moved, a zero or negative level keeps its value, and a \`@supports\` test keeps the number it asks about.",
+        "multiple": false,
+        "path": "optimization.minimize.css.rebaseZIndex",
+        "type": "boolean",
+      },
+    ],
+    "description": "Write the positive \`z-index\` levels the stylesheet uses as \`1\`, \`2\`, \`3\`, … in the order they stack: \`z-index:1000\` and \`z-index:2000\` become \`z-index:1\` and \`z-index:2\`. Off by default, because it only keeps the order of the levels this stylesheet writes: a level set anywhere else — another stylesheet, an inline \`style\`, a script — now stacks against different numbers. Nothing is rebased when any \`z-index\` is other than an integer or a keyword (a \`var()\`, a \`calc()\`), or when a keyframe or a transition (of \`all\`, of \`z-index\`, or of a property it does not name) may animate one, since a level between two rebased ones then passes others the rebase moved, a zero or negative level keeps its value, and a \`@supports\` test keeps the number it asks about.",
+    "multiple": false,
+    "simpleType": "boolean",
+  },
   "optimization-minimize-css-reduce-functions": Object {
     "configs": Array [
       Object {
@@ -11749,6 +11826,19 @@ Object {
       },
     ],
     "description": "Drop a rule or declaration nothing can read: a rule whose block ends up empty, a declaration a later one in the same block overrides, a rule an identical later sibling makes dead, and the \`@charset\` naming an encoding the output is not written in. On by default. Joining rules that are not dead is \`mergeRules\`.",
+    "multiple": false,
+    "simpleType": "boolean",
+  },
+  "optimization-minimize-css-rename-keyframes": Object {
+    "configs": Array [
+      Object {
+        "description": "Give each \`@keyframes\` the stylesheet defines a shorter name, and write that name wherever an \`animation\` or \`animation-name\` value names it: \`@keyframes fadeIn\` with \`animation:fadeIn 1s\` becomes \`@keyframes a\` with \`animation:a 1s\`. Off by default, because a name read anywhere else — another stylesheet, an inline \`style\`, a script setting \`animationName\` or listening for \`animationend\` by name — no longer names anything. A name a custom property or a substituted value (\`var()\`, \`env()\`, \`attr()\`) spells is kept, as is one quoted or matching an \`animation\` keyword, and a new name never takes one the stylesheet already uses.",
+        "multiple": false,
+        "path": "optimization.minimize.css.renameKeyframes",
+        "type": "boolean",
+      },
+    ],
+    "description": "Give each \`@keyframes\` the stylesheet defines a shorter name, and write that name wherever an \`animation\` or \`animation-name\` value names it: \`@keyframes fadeIn\` with \`animation:fadeIn 1s\` becomes \`@keyframes a\` with \`animation:a 1s\`. Off by default, because a name read anywhere else — another stylesheet, an inline \`style\`, a script setting \`animationName\` or listening for \`animationend\` by name — no longer names anything. A name a custom property or a substituted value (\`var()\`, \`env()\`, \`attr()\`) spells is kept, as is one quoted or matching an \`animation\` keyword, and a new name never takes one the stylesheet already uses.",
     "multiple": false,
     "simpleType": "boolean",
   },
@@ -12410,13 +12500,13 @@ Object {
   "optimization-minimize-options-css-drop-overridden-declarations": Object {
     "configs": Array [
       Object {
-        "description": "Drop a declaration a later one in the same block overrides even where no target is selected, assuming the engines shipping today: wherever Chromium, Gecko and WebKit each read the later value. Off by default. With a \`browserslist\` target this is already done wherever every browser it names is known to read the later value, so the option only widens the case where no target is selected and there are no engines to name — which is what csso and cssnano do unconditionally. What it gives up is the fallback pair: \`color:#c65d06;color:lab(50% 100 -100)\` loses the hex, so an engine that cannot read \`lab()\` is left with nothing. A selection naming a browser the compat tables do not cover is still answered for the whole of it rather than by this option, since naming a browser states a target the option does not override.",
+        "description": "Drop a declaration a later one in the same block overrides even where no target is selected, assuming the engines shipping today: wherever Chromium, Gecko and WebKit each read the later value. Off by default. With a \`browserslist\` target this is already done wherever every browser it names is known to read the later value, so the option only widens the case where no target is selected and there are no engines to name — which is what csso and cssnano do unconditionally. What it gives up is the fallback pair: \`color:#c65d06;color:lab(50% 100 -100)\` loses the hex, so an engine that cannot read \`lab()\` is left with nothing. A \`margin\` or \`padding\` written in CSS 2.1 lengths also drops an earlier declaration of a longhand it sets: \`margin-top:1px;margin:0\` becomes \`margin:0\`. A selection naming a browser the compat tables do not cover is still answered for the whole of it rather than by this option, since naming a browser states a target the option does not override.",
         "multiple": false,
         "path": "optimization.minimizeOptions.css.dropOverriddenDeclarations",
         "type": "boolean",
       },
     ],
-    "description": "Drop a declaration a later one in the same block overrides even where no target is selected, assuming the engines shipping today: wherever Chromium, Gecko and WebKit each read the later value. Off by default. With a \`browserslist\` target this is already done wherever every browser it names is known to read the later value, so the option only widens the case where no target is selected and there are no engines to name — which is what csso and cssnano do unconditionally. What it gives up is the fallback pair: \`color:#c65d06;color:lab(50% 100 -100)\` loses the hex, so an engine that cannot read \`lab()\` is left with nothing. A selection naming a browser the compat tables do not cover is still answered for the whole of it rather than by this option, since naming a browser states a target the option does not override.",
+    "description": "Drop a declaration a later one in the same block overrides even where no target is selected, assuming the engines shipping today: wherever Chromium, Gecko and WebKit each read the later value. Off by default. With a \`browserslist\` target this is already done wherever every browser it names is known to read the later value, so the option only widens the case where no target is selected and there are no engines to name — which is what csso and cssnano do unconditionally. What it gives up is the fallback pair: \`color:#c65d06;color:lab(50% 100 -100)\` loses the hex, so an engine that cannot read \`lab()\` is left with nothing. A \`margin\` or \`padding\` written in CSS 2.1 lengths also drops an earlier declaration of a longhand it sets: \`margin-top:1px;margin:0\` becomes \`margin:0\`. A selection naming a browser the compat tables do not cover is still answered for the whole of it rather than by this option, since naming a browser states a target the option does not override.",
     "multiple": false,
     "simpleType": "boolean",
   },
@@ -12474,13 +12564,13 @@ Object {
   "optimization-minimize-options-css-merge-distant-rules": Object {
     "configs": Array [
       Object {
-        "description": "Give a rule the selectors of a later one printing the same block, and an at-rule the block of a later one stating the same condition, past the rules standing between them. Off by default because it reorders the cascade, so it holds only where nothing between the two declares a property the block being moved does for an element its selectors can match (a rule whose selectors all name other element types, \`h3\` between two rules for \`h1\` and \`h2\`, never can) — a condition between counts for what its own rules declare, while \`@layer\` and anything else whose declarations cannot be read stands in the way whatever it says. A block repeated at a distance already compresses on its own, so a selector join is taken only where the copy of the block it drops is worth more than twice the selector it writes instead; an at-rule join writes no selector and drops the repeated prelude outright. A named \`@layer\` is not joined this way — its place in the cascade is where its name is first written, not what its prelude states. \`mergeRules\` is the safe half of this, joining only what nothing stands between.",
+        "description": "Give a rule the selectors of a later one printing the same block, a rule the declarations of a later one under the same selectors, and an at-rule the block of a later one stating the same condition, past the rules standing between them. Off by default because it reorders the cascade, so it holds only where nothing between the two declares a property the block being moved does for an element its selectors can match (a rule whose selectors all name other element types, \`h3\` between two rules for \`h1\` and \`h2\`, never can) — a condition between counts for what its own rules declare, while \`@layer\` and anything else whose declarations cannot be read stands in the way whatever it says. A block repeated at a distance already compresses on its own, so a selector join is taken only where the copy of the block it drops is worth more than twice the selector it writes instead; an at-rule join writes no selector and drops the repeated prelude outright. A named \`@layer\` is not joined this way — its place in the cascade is where its name is first written, not what its prelude states. \`mergeRules\` is the safe half of this, joining only what nothing stands between; writing a later rule's declarations into an earlier one also needs it on.",
         "multiple": false,
         "path": "optimization.minimizeOptions.css.mergeDistantRules",
         "type": "boolean",
       },
     ],
-    "description": "Give a rule the selectors of a later one printing the same block, and an at-rule the block of a later one stating the same condition, past the rules standing between them. Off by default because it reorders the cascade, so it holds only where nothing between the two declares a property the block being moved does for an element its selectors can match (a rule whose selectors all name other element types, \`h3\` between two rules for \`h1\` and \`h2\`, never can) — a condition between counts for what its own rules declare, while \`@layer\` and anything else whose declarations cannot be read stands in the way whatever it says. A block repeated at a distance already compresses on its own, so a selector join is taken only where the copy of the block it drops is worth more than twice the selector it writes instead; an at-rule join writes no selector and drops the repeated prelude outright. A named \`@layer\` is not joined this way — its place in the cascade is where its name is first written, not what its prelude states. \`mergeRules\` is the safe half of this, joining only what nothing stands between.",
+    "description": "Give a rule the selectors of a later one printing the same block, a rule the declarations of a later one under the same selectors, and an at-rule the block of a later one stating the same condition, past the rules standing between them. Off by default because it reorders the cascade, so it holds only where nothing between the two declares a property the block being moved does for an element its selectors can match (a rule whose selectors all name other element types, \`h3\` between two rules for \`h1\` and \`h2\`, never can) — a condition between counts for what its own rules declare, while \`@layer\` and anything else whose declarations cannot be read stands in the way whatever it says. A block repeated at a distance already compresses on its own, so a selector join is taken only where the copy of the block it drops is worth more than twice the selector it writes instead; an at-rule join writes no selector and drops the repeated prelude outright. A named \`@layer\` is not joined this way — its place in the cascade is where its name is first written, not what its prelude states. \`mergeRules\` is the safe half of this, joining only what nothing stands between; writing a later rule's declarations into an earlier one also needs it on.",
     "multiple": false,
     "simpleType": "boolean",
   },
@@ -12523,6 +12613,19 @@ Object {
     "multiple": false,
     "simpleType": "boolean",
   },
+  "optimization-minimize-options-css-rebase-zindex": Object {
+    "configs": Array [
+      Object {
+        "description": "Write the positive \`z-index\` levels the stylesheet uses as \`1\`, \`2\`, \`3\`, … in the order they stack: \`z-index:1000\` and \`z-index:2000\` become \`z-index:1\` and \`z-index:2\`. Off by default, because it only keeps the order of the levels this stylesheet writes: a level set anywhere else — another stylesheet, an inline \`style\`, a script — now stacks against different numbers. Nothing is rebased when any \`z-index\` is other than an integer or a keyword (a \`var()\`, a \`calc()\`), or when a keyframe or a transition (of \`all\`, of \`z-index\`, or of a property it does not name) may animate one, since a level between two rebased ones then passes others the rebase moved, a zero or negative level keeps its value, and a \`@supports\` test keeps the number it asks about.",
+        "multiple": false,
+        "path": "optimization.minimizeOptions.css.rebaseZIndex",
+        "type": "boolean",
+      },
+    ],
+    "description": "Write the positive \`z-index\` levels the stylesheet uses as \`1\`, \`2\`, \`3\`, … in the order they stack: \`z-index:1000\` and \`z-index:2000\` become \`z-index:1\` and \`z-index:2\`. Off by default, because it only keeps the order of the levels this stylesheet writes: a level set anywhere else — another stylesheet, an inline \`style\`, a script — now stacks against different numbers. Nothing is rebased when any \`z-index\` is other than an integer or a keyword (a \`var()\`, a \`calc()\`), or when a keyframe or a transition (of \`all\`, of \`z-index\`, or of a property it does not name) may animate one, since a level between two rebased ones then passes others the rebase moved, a zero or negative level keeps its value, and a \`@supports\` test keeps the number it asks about.",
+    "multiple": false,
+    "simpleType": "boolean",
+  },
   "optimization-minimize-options-css-reduce-functions": Object {
     "configs": Array [
       Object {
@@ -12546,6 +12649,19 @@ Object {
       },
     ],
     "description": "Drop a rule or declaration nothing can read: a rule whose block ends up empty, a declaration a later one in the same block overrides, a rule an identical later sibling makes dead, and the \`@charset\` naming an encoding the output is not written in. On by default. Joining rules that are not dead is \`mergeRules\`.",
+    "multiple": false,
+    "simpleType": "boolean",
+  },
+  "optimization-minimize-options-css-rename-keyframes": Object {
+    "configs": Array [
+      Object {
+        "description": "Give each \`@keyframes\` the stylesheet defines a shorter name, and write that name wherever an \`animation\` or \`animation-name\` value names it: \`@keyframes fadeIn\` with \`animation:fadeIn 1s\` becomes \`@keyframes a\` with \`animation:a 1s\`. Off by default, because a name read anywhere else — another stylesheet, an inline \`style\`, a script setting \`animationName\` or listening for \`animationend\` by name — no longer names anything. A name a custom property or a substituted value (\`var()\`, \`env()\`, \`attr()\`) spells is kept, as is one quoted or matching an \`animation\` keyword, and a new name never takes one the stylesheet already uses.",
+        "multiple": false,
+        "path": "optimization.minimizeOptions.css.renameKeyframes",
+        "type": "boolean",
+      },
+    ],
+    "description": "Give each \`@keyframes\` the stylesheet defines a shorter name, and write that name wherever an \`animation\` or \`animation-name\` value names it: \`@keyframes fadeIn\` with \`animation:fadeIn 1s\` becomes \`@keyframes a\` with \`animation:a 1s\`. Off by default, because a name read anywhere else — another stylesheet, an inline \`style\`, a script setting \`animationName\` or listening for \`animationend\` by name — no longer names anything. A name a custom property or a substituted value (\`var()\`, \`env()\`, \`attr()\`) spells is kept, as is one quoted or matching an \`animation\` keyword, and a new name never takes one the stylesheet already uses.",
     "multiple": false,
     "simpleType": "boolean",
   },
@@ -13087,6 +13203,45 @@ Object {
     "multiple": false,
     "simpleType": "boolean",
   },
+  "optimization-minimize-options-xml-angle-precision": Object {
+    "configs": Array [
+      Object {
+        "description": "With \`convertTransforms\`, round the angle each SVG transform turns by to this many decimal places, a whole number from 0 to 15, as svgo's \`degPrecision\` does, and recompose what remains within \`precision\`. Off by default because the drawing turns by what the rounding drops.",
+        "multiple": false,
+        "path": "optimization.minimizeOptions.xml.anglePrecision",
+        "type": "number",
+      },
+    ],
+    "description": "With \`convertTransforms\`, round the angle each SVG transform turns by to this many decimal places, a whole number from 0 to 15, as svgo's \`degPrecision\` does, and recompose what remains within \`precision\`. Off by default because the drawing turns by what the rounding drops.",
+    "multiple": false,
+    "simpleType": "number",
+  },
+  "optimization-minimize-options-xml-apply-transforms": Object {
+    "configs": Array [
+      Object {
+        "description": "Bake each SVG path's \`transform\` into its path data, rounded to \`precision\` decimals (3 when unset), scaling a stroke the transform scales. Off by default because rounding moves points; skip paths with IDs, styles, markers, clip paths, masks, filters or \`url()\` paints, arcs under a skew, and documents with stylesheets, scripts or animations.",
+        "multiple": false,
+        "path": "optimization.minimizeOptions.xml.applyTransforms",
+        "type": "boolean",
+      },
+    ],
+    "description": "Bake each SVG path's \`transform\` into its path data, rounded to \`precision\` decimals (3 when unset), scaling a stroke the transform scales. Off by default because rounding moves points; skip paths with IDs, styles, markers, clip paths, masks, filters or \`url()\` paints, arcs under a skew, and documents with stylesheets, scripts or animations.",
+    "multiple": false,
+    "simpleType": "boolean",
+  },
+  "optimization-minimize-options-xml-cleanup-ids": Object {
+    "configs": Array [
+      Object {
+        "description": "Remove SVG IDs nothing in the document references and rename the rest to the shortest names, rewriting \`href\`, \`url()\` and ID-list references. Off by default because a reference from outside the document, such as a sprite's \`file.svg#icon\` or a page's \`getElementById\`, stops resolving; skip stylesheets, scripts, animations, duplicate IDs, \`xml:id\` and DTDs.",
+        "multiple": false,
+        "path": "optimization.minimizeOptions.xml.cleanupIds",
+        "type": "boolean",
+      },
+    ],
+    "description": "Remove SVG IDs nothing in the document references and rename the rest to the shortest names, rewriting \`href\`, \`url()\` and ID-list references. Off by default because a reference from outside the document, such as a sprite's \`file.svg#icon\` or a page's \`getElementById\`, stops resolving; skip stylesheets, scripts, animations, duplicate IDs, \`xml:id\` and DTDs.",
+    "multiple": false,
+    "simpleType": "boolean",
+  },
   "optimization-minimize-options-xml-cleanup-structure": Object {
     "configs": Array [
       Object {
@@ -13100,18 +13255,88 @@ Object {
     "multiple": false,
     "simpleType": "boolean",
   },
+  "optimization-minimize-options-xml-collapse-attribute-whitespace": Object {
+    "configs": Array [
+      Object {
+        "description": "Trim every SVG attribute value and collapse each run of whitespace in it to one space, as svgo's \`cleanupAttrs\` does, \`xmlns\` included. Off by default because a value whose spaces mean something, such as a \`data-\` attribute or a namespace name, changes.",
+        "multiple": false,
+        "path": "optimization.minimizeOptions.xml.collapseAttributeWhitespace",
+        "type": "boolean",
+      },
+    ],
+    "description": "Trim every SVG attribute value and collapse each run of whitespace in it to one space, as svgo's \`cleanupAttrs\` does, \`xmlns\` included. Off by default because a value whose spaces mean something, such as a \`data-\` attribute or a namespace name, changes.",
+    "multiple": false,
+    "simpleType": "boolean",
+  },
   "optimization-minimize-options-xml-collapse-whitespace": Object {
     "configs": Array [
       Object {
-        "description": "Remove whitespace-only text in known SVG containers, preserving text content, foreign content and \`xml:space\`. Off by default because scripts can observe whitespace nodes.",
+        "description": "Remove whitespace-only text in known SVG containers, under \`xml:space\` too since that lays out text alone, preserving text content and foreign content, and kept where a stylesheet reads \`:empty\` or is unread. On by default, since that text renders nothing; \`false\` keeps it for scripts, and for the stylesheets of a page that inlines the SVG, which read whitespace nodes.",
         "multiple": false,
         "path": "optimization.minimizeOptions.xml.collapseWhitespace",
         "type": "boolean",
       },
     ],
-    "description": "Remove whitespace-only text in known SVG containers, preserving text content, foreign content and \`xml:space\`. Off by default because scripts can observe whitespace nodes.",
+    "description": "Remove whitespace-only text in known SVG containers, under \`xml:space\` too since that lays out text alone, preserving text content and foreign content, and kept where a stylesheet reads \`:empty\` or is unread. On by default, since that text renders nothing; \`false\` keeps it for scripts, and for the stylesheets of a page that inlines the SVG, which read whitespace nodes.",
     "multiple": false,
     "simpleType": "boolean",
+  },
+  "optimization-minimize-options-xml-comments": Object {
+    "configs": Array [
+      Object {
+        "description": "Which comments survive. \`\\"some\\"\`, the default, keeps an XML legal notice: a comment opening with \`!\` or annotated \`@license\` or \`@preserve\`; \`true\` (or \`\\"all\\"\`) keeps every comment and \`false\` keeps none; a string is read as a regular expression source, and it, a \`RegExp\` or a \`(comment) => boolean\` predicate is asked about each comment's own text and keeps the ones it accepts, standing in for the default rule rather than beside it. A \`<?…?>\` processing instruction is no comment and stays whatever this says. A predicate is handed to the minimizer's worker pool as source, so it must not close over anything.",
+        "multiple": false,
+        "path": "optimization.minimizeOptions.xml.comments",
+        "type": "enum",
+        "values": Array [
+          "all",
+          "some",
+        ],
+      },
+      Object {
+        "description": "Which comments survive. \`\\"some\\"\`, the default, keeps an XML legal notice: a comment opening with \`!\` or annotated \`@license\` or \`@preserve\`; \`true\` (or \`\\"all\\"\`) keeps every comment and \`false\` keeps none; a string is read as a regular expression source, and it, a \`RegExp\` or a \`(comment) => boolean\` predicate is asked about each comment's own text and keeps the ones it accepts, standing in for the default rule rather than beside it. A \`<?…?>\` processing instruction is no comment and stays whatever this says. A predicate is handed to the minimizer's worker pool as source, so it must not close over anything.",
+        "multiple": false,
+        "path": "optimization.minimizeOptions.xml.comments",
+        "type": "RegExp",
+      },
+      Object {
+        "description": "Which comments survive. \`\\"some\\"\`, the default, keeps an XML legal notice: a comment opening with \`!\` or annotated \`@license\` or \`@preserve\`; \`true\` (or \`\\"all\\"\`) keeps every comment and \`false\` keeps none; a string is read as a regular expression source, and it, a \`RegExp\` or a \`(comment) => boolean\` predicate is asked about each comment's own text and keeps the ones it accepts, standing in for the default rule rather than beside it. A \`<?…?>\` processing instruction is no comment and stays whatever this says. A predicate is handed to the minimizer's worker pool as source, so it must not close over anything.",
+        "multiple": false,
+        "path": "optimization.minimizeOptions.xml.comments",
+        "type": "boolean",
+      },
+      Object {
+        "description": "Which comments survive. \`\\"some\\"\`, the default, keeps an XML legal notice: a comment opening with \`!\` or annotated \`@license\` or \`@preserve\`; \`true\` (or \`\\"all\\"\`) keeps every comment and \`false\` keeps none; a string is read as a regular expression source, and it, a \`RegExp\` or a \`(comment) => boolean\` predicate is asked about each comment's own text and keeps the ones it accepts, standing in for the default rule rather than beside it. A \`<?…?>\` processing instruction is no comment and stays whatever this says. A predicate is handed to the minimizer's worker pool as source, so it must not close over anything.",
+        "multiple": false,
+        "path": "optimization.minimizeOptions.xml.comments",
+        "type": "string",
+      },
+    ],
+    "description": "Which comments survive. \`\\"some\\"\`, the default, keeps an XML legal notice: a comment opening with \`!\` or annotated \`@license\` or \`@preserve\`; \`true\` (or \`\\"all\\"\`) keeps every comment and \`false\` keeps none; a string is read as a regular expression source, and it, a \`RegExp\` or a \`(comment) => boolean\` predicate is asked about each comment's own text and keeps the ones it accepts, standing in for the default rule rather than beside it. A \`<?…?>\` processing instruction is no comment and stays whatever this says. A predicate is handed to the minimizer's worker pool as source, so it must not close over anything.",
+    "multiple": false,
+    "simpleType": "string",
+  },
+  "optimization-minimize-options-xml-convert-curves-to-arcs": Object {
+    "configs": Array [
+      Object {
+        "description": "With \`shortenPathData\`, write SVG path cubic curves that stay within \`precision\` decimals (3 when unset) of one circle as arcs of it, joining neighbors on the same circle, other cubics as quadratics within that error, and nearly flat circular arcs as lines. \`\\"loose\\"\` fits as svgo's \`makeArcs\` does instead: at a curve's quarter points, against its unrounded ends, writing the rounded radius unchecked, so arcs can stray past the precision. Off by default because the arc is a true circle, not the curve; skip documents with markers, stylesheets, scripts or animations.",
+        "multiple": false,
+        "path": "optimization.minimizeOptions.xml.convertCurvesToArcs",
+        "type": "enum",
+        "values": Array [
+          "loose",
+        ],
+      },
+      Object {
+        "description": "With \`shortenPathData\`, write SVG path cubic curves that stay within \`precision\` decimals (3 when unset) of one circle as arcs of it, joining neighbors on the same circle, other cubics as quadratics within that error, and nearly flat circular arcs as lines. \`\\"loose\\"\` fits as svgo's \`makeArcs\` does instead: at a curve's quarter points, against its unrounded ends, writing the rounded radius unchecked, so arcs can stray past the precision. Off by default because the arc is a true circle, not the curve; skip documents with markers, stylesheets, scripts or animations.",
+        "multiple": false,
+        "path": "optimization.minimizeOptions.xml.convertCurvesToArcs",
+        "type": "boolean",
+      },
+    ],
+    "description": "With \`shortenPathData\`, write SVG path cubic curves that stay within \`precision\` decimals (3 when unset) of one circle as arcs of it, joining neighbors on the same circle, other cubics as quadratics within that error, and nearly flat circular arcs as lines. \`\\"loose\\"\` fits as svgo's \`makeArcs\` does instead: at a curve's quarter points, against its unrounded ends, writing the rounded radius unchecked, so arcs can stray past the precision. Off by default because the arc is a true circle, not the curve; skip documents with markers, stylesheets, scripts or animations.",
+    "multiple": false,
+    "simpleType": "string",
   },
   "optimization-minimize-options-xml-convert-shapes": Object {
     "configs": Array [
@@ -13123,6 +13348,71 @@ Object {
       },
     ],
     "description": "Convert leaf SVG lines, polylines and polygons to shorter paths with identical coordinates and vertices, and equal-radius ellipses to circles. Off by default because consumers can observe element types; skip documents with stylesheets, scripts, animations or DTDs.",
+    "multiple": false,
+    "simpleType": "boolean",
+  },
+  "optimization-minimize-options-xml-convert-transforms": Object {
+    "configs": Array [
+      Object {
+        "description": "With \`shortenNumbers\`, recompose each SVG transform list as the shortest list whose matrix matches it within \`precision\` decimals (3 when unset), such as a \`matrix()\` becoming \`rotate(-45 261.757 -252.243)\`. Off by default because the result is rounded, not exact.",
+        "multiple": false,
+        "path": "optimization.minimizeOptions.xml.convertTransforms",
+        "type": "boolean",
+      },
+    ],
+    "description": "With \`shortenNumbers\`, recompose each SVG transform list as the shortest list whose matrix matches it within \`precision\` decimals (3 when unset), such as a \`matrix()\` becoming \`rotate(-45 261.757 -252.243)\`. Off by default because the result is rounded, not exact.",
+    "multiple": false,
+    "simpleType": "boolean",
+  },
+  "optimization-minimize-options-xml-inline-style-pseudo-classes": Object {
+    "configs": Array [
+      Object {
+        "description": "A pseudo-class, with or without its colon.",
+        "multiple": true,
+        "path": "optimization.minimizeOptions.xml.inlineStylePseudoClasses[]",
+        "type": "string",
+      },
+    ],
+    "description": "A pseudo-class, with or without its colon.",
+    "multiple": true,
+    "simpleType": "string",
+  },
+  "optimization-minimize-options-xml-inline-style-pseudo-classes-reset": Object {
+    "configs": Array [
+      Object {
+        "description": "Clear all items provided in 'optimization.minimizeOptions.xml.inlineStylePseudoClasses' configuration. With \`inlineStyles\`, inline rules whose selectors use these pseudo-classes, such as \`:hover\`, as if they always held, as svgo's \`usePseudos\` does. Off by default because a style meant for a state then always applies.",
+        "multiple": false,
+        "path": "optimization.minimizeOptions.xml.inlineStylePseudoClasses",
+        "type": "reset",
+      },
+    ],
+    "description": "Clear all items provided in 'optimization.minimizeOptions.xml.inlineStylePseudoClasses' configuration. With \`inlineStyles\`, inline rules whose selectors use these pseudo-classes, such as \`:hover\`, as if they always held, as svgo's \`usePseudos\` does. Off by default because a style meant for a state then always applies.",
+    "multiple": false,
+    "simpleType": "boolean",
+  },
+  "optimization-minimize-options-xml-inline-styles": Object {
+    "configs": Array [
+      Object {
+        "description": "Move the rules of SVG stylesheets into the style attributes of the elements they match, in cascade order before each element's own, then drop the stylesheets and the classes they named, where every selector uses types, classes, IDs, attributes, tree-structural pseudo-classes or \`:not()\` and the result is no larger. Off by default because scripts and external CSS can observe classes and stylesheets.",
+        "multiple": false,
+        "path": "optimization.minimizeOptions.xml.inlineStyles",
+        "type": "boolean",
+      },
+    ],
+    "description": "Move the rules of SVG stylesheets into the style attributes of the elements they match, in cascade order before each element's own, then drop the stylesheets and the classes they named, where every selector uses types, classes, IDs, attributes, tree-structural pseudo-classes or \`:not()\` and the result is no larger. Off by default because scripts and external CSS can observe classes and stylesheets.",
+    "multiple": false,
+    "simpleType": "boolean",
+  },
+  "optimization-minimize-options-xml-merge-disjoint-paths": Object {
+    "configs": Array [
+      Object {
+        "description": "Merge adjacent SVG paths of any shape with the same attributes whose bounds, stroke included, do not overlap, outside IDs, styles, markers, dashes, clips, masks, filters and \`url()\` paint. Off by default because anti-aliasing can blend a pixel both paths reach differently once merged.",
+        "multiple": false,
+        "path": "optimization.minimizeOptions.xml.mergeDisjointPaths",
+        "type": "boolean",
+      },
+    ],
+    "description": "Merge adjacent SVG paths of any shape with the same attributes whose bounds, stroke included, do not overlap, outside IDs, styles, markers, dashes, clips, masks, filters and \`url()\` paint. Off by default because anti-aliasing can blend a pixel both paths reach differently once merged.",
     "multiple": false,
     "simpleType": "boolean",
   },
@@ -13139,6 +13429,106 @@ Object {
     "multiple": false,
     "simpleType": "boolean",
   },
+  "optimization-minimize-options-xml-precision": Object {
+    "configs": Array [
+      Object {
+        "description": "Round SVG geometry, path data, transforms and presentation numbers to this many decimal places, a whole number from 0 to 15, wherever \`shortenNumbers\` and \`shortenPathData\` shorten them. Path points round where they land, so error never accumulates, and curves and arcs that draw straight lines become lines. Off by default because rounding moves geometry; svgo rounds to 3.",
+        "multiple": false,
+        "path": "optimization.minimizeOptions.xml.precision",
+        "type": "number",
+      },
+    ],
+    "description": "Round SVG geometry, path data, transforms and presentation numbers to this many decimal places, a whole number from 0 to 15, wherever \`shortenNumbers\` and \`shortenPathData\` shorten them. Path points round where they land, so error never accumulates, and curves and arcs that draw straight lines become lines. Off by default because rounding moves geometry; svgo rounds to 3.",
+    "multiple": false,
+    "simpleType": "number",
+  },
+  "optimization-minimize-options-xml-remove-attributes": Object {
+    "configs": Array [
+      Object {
+        "description": "An \`element:attribute:value\` pattern of attributes to remove.",
+        "multiple": true,
+        "path": "optimization.minimizeOptions.xml.removeAttributes[]",
+        "type": "string",
+      },
+    ],
+    "description": "An \`element:attribute:value\` pattern of attributes to remove.",
+    "multiple": true,
+    "simpleType": "string",
+  },
+  "optimization-minimize-options-xml-remove-attributes-reset": Object {
+    "configs": Array [
+      Object {
+        "description": "Clear all items provided in 'optimization.minimizeOptions.xml.removeAttributes' configuration. Remove attributes matching \`element:attribute:value\` patterns, each part a case-insensitive regular expression matched whole, \`*\` matching anything; a missing element or value part matches any. Off by default because only the author knows which attributes the image can lose.",
+        "multiple": false,
+        "path": "optimization.minimizeOptions.xml.removeAttributes",
+        "type": "reset",
+      },
+    ],
+    "description": "Clear all items provided in 'optimization.minimizeOptions.xml.removeAttributes' configuration. Remove attributes matching \`element:attribute:value\` patterns, each part a case-insensitive regular expression matched whole, \`*\` matching anything; a missing element or value part matches any. Off by default because only the author knows which attributes the image can lose.",
+    "multiple": false,
+    "simpleType": "boolean",
+  },
+  "optimization-minimize-options-xml-remove-deprecated-attributes": Object {
+    "configs": Array [
+      Object {
+        "description": "Write an SVG element's \`xml:lang\` as \`lang\` in place of a \`lang\` it overrides; \`\\"unsafe\\"\` drops \`xml:lang\` instead, as svgo's \`removeUnsafe\` does, losing the language it names. Off by default because SVG 1.1 readers know only \`xml:lang\`.",
+        "multiple": false,
+        "path": "optimization.minimizeOptions.xml.removeDeprecatedAttributes",
+        "type": "enum",
+        "values": Array [
+          "unsafe",
+        ],
+      },
+      Object {
+        "description": "Write an SVG element's \`xml:lang\` as \`lang\` in place of a \`lang\` it overrides; \`\\"unsafe\\"\` drops \`xml:lang\` instead, as svgo's \`removeUnsafe\` does, losing the language it names. Off by default because SVG 1.1 readers know only \`xml:lang\`.",
+        "multiple": false,
+        "path": "optimization.minimizeOptions.xml.removeDeprecatedAttributes",
+        "type": "boolean",
+      },
+    ],
+    "description": "Write an SVG element's \`xml:lang\` as \`lang\` in place of a \`lang\` it overrides; \`\\"unsafe\\"\` drops \`xml:lang\` instead, as svgo's \`removeUnsafe\` does, losing the language it names. Off by default because SVG 1.1 readers know only \`xml:lang\`.",
+    "multiple": false,
+    "simpleType": "string",
+  },
+  "optimization-minimize-options-xml-remove-descriptions": Object {
+    "configs": Array [
+      Object {
+        "description": "Remove SVG \`desc\` elements. Off by default because they describe the image for assistive technology.",
+        "multiple": false,
+        "path": "optimization.minimizeOptions.xml.removeDescriptions",
+        "type": "boolean",
+      },
+    ],
+    "description": "Remove SVG \`desc\` elements. Off by default because they describe the image for assistive technology.",
+    "multiple": false,
+    "simpleType": "boolean",
+  },
+  "optimization-minimize-options-xml-remove-dimensions": Object {
+    "configs": Array [
+      Object {
+        "description": "Remove the root SVG element's \`width\` and \`height\`, moving plain ones into a missing \`viewBox\`, so the image scales to whatever box it is placed in. Off by default because the image loses its intrinsic size.",
+        "multiple": false,
+        "path": "optimization.minimizeOptions.xml.removeDimensions",
+        "type": "boolean",
+      },
+    ],
+    "description": "Remove the root SVG element's \`width\` and \`height\`, moving plain ones into a missing \`viewBox\`, so the image scales to whatever box it is placed in. Off by default because the image loses its intrinsic size.",
+    "multiple": false,
+    "simpleType": "boolean",
+  },
+  "optimization-minimize-options-xml-remove-doctype": Object {
+    "configs": Array [
+      Object {
+        "description": "Remove a DOCTYPE without an internal subset where no entity reference needs one. Off by default because a validating consumer reads the DTD it names.",
+        "multiple": false,
+        "path": "optimization.minimizeOptions.xml.removeDoctype",
+        "type": "boolean",
+      },
+    ],
+    "description": "Remove a DOCTYPE without an internal subset where no entity reference needs one. Off by default because a validating consumer reads the DTD it names.",
+    "multiple": false,
+    "simpleType": "boolean",
+  },
   "optimization-minimize-options-xml-remove-editor-data": Object {
     "configs": Array [
       Object {
@@ -13152,16 +13542,68 @@ Object {
     "multiple": false,
     "simpleType": "boolean",
   },
+  "optimization-minimize-options-xml-remove-elements-class": Object {
+    "configs": Array [
+      Object {
+        "description": "A class whose elements are removed.",
+        "multiple": true,
+        "path": "optimization.minimizeOptions.xml.removeElements.class[]",
+        "type": "string",
+      },
+    ],
+    "description": "A class whose elements are removed.",
+    "multiple": true,
+    "simpleType": "string",
+  },
+  "optimization-minimize-options-xml-remove-elements-class-reset": Object {
+    "configs": Array [
+      Object {
+        "description": "Clear all items provided in 'optimization.minimizeOptions.xml.removeElements.class' configuration. Classes whose elements are removed.",
+        "multiple": false,
+        "path": "optimization.minimizeOptions.xml.removeElements.class",
+        "type": "reset",
+      },
+    ],
+    "description": "Clear all items provided in 'optimization.minimizeOptions.xml.removeElements.class' configuration. Classes whose elements are removed.",
+    "multiple": false,
+    "simpleType": "boolean",
+  },
+  "optimization-minimize-options-xml-remove-elements-id": Object {
+    "configs": Array [
+      Object {
+        "description": "An ID whose element is removed.",
+        "multiple": true,
+        "path": "optimization.minimizeOptions.xml.removeElements.id[]",
+        "type": "string",
+      },
+    ],
+    "description": "An ID whose element is removed.",
+    "multiple": true,
+    "simpleType": "string",
+  },
+  "optimization-minimize-options-xml-remove-elements-id-reset": Object {
+    "configs": Array [
+      Object {
+        "description": "Clear all items provided in 'optimization.minimizeOptions.xml.removeElements.id' configuration. IDs whose elements are removed.",
+        "multiple": false,
+        "path": "optimization.minimizeOptions.xml.removeElements.id",
+        "type": "reset",
+      },
+    ],
+    "description": "Clear all items provided in 'optimization.minimizeOptions.xml.removeElements.id' configuration. IDs whose elements are removed.",
+    "multiple": false,
+    "simpleType": "boolean",
+  },
   "optimization-minimize-options-xml-remove-empty-attributes": Object {
     "configs": Array [
       Object {
-        "description": "Remove empty \`class\`, \`id\` and \`style\` attributes on SVG elements unless the DTD declares them. Off by default because selectors and scripts can observe attribute presence.",
+        "description": "Remove empty \`class\`, \`id\` and \`style\` attributes on SVG elements unless the DTD declares them, and other unprefixed empty SVG attributes that read as absent, keeping links, languages, conditional tests, ARIA, data and event attributes. Off by default because selectors and scripts can observe attribute presence.",
         "multiple": false,
         "path": "optimization.minimizeOptions.xml.removeEmptyAttributes",
         "type": "boolean",
       },
     ],
-    "description": "Remove empty \`class\`, \`id\` and \`style\` attributes on SVG elements unless the DTD declares them. Off by default because selectors and scripts can observe attribute presence.",
+    "description": "Remove empty \`class\`, \`id\` and \`style\` attributes on SVG elements unless the DTD declares them, and other unprefixed empty SVG attributes that read as absent, keeping links, languages, conditional tests, ARIA, data and event attributes. Off by default because selectors and scripts can observe attribute presence.",
     "multiple": false,
     "simpleType": "boolean",
   },
@@ -13178,6 +13620,19 @@ Object {
     "multiple": false,
     "simpleType": "boolean",
   },
+  "optimization-minimize-options-xml-remove-hidden-elements": Object {
+    "configs": Array [
+      Object {
+        "description": "Remove ID-free SVG content that renders nothing: \`display=\\"none\\"\`, zero opacity outside clip paths, zero-size rectangles, circles, ellipses and images, paths and point lists that draw nothing, shapes that paint neither fill nor stroke, uses of what draws nothing, \`tref\` elements without a reference, and subtrees under \`visibility=\\"hidden\\"\` that never set it back. Off by default because such content can still be read, and zero opacity still receives pointer events; skip what a style, a \`switch\` or (for opacity and sizes) an ancestor's filter, mask or clip path can observe, and documents with stylesheets, scripts, animations or DTDs.",
+        "multiple": false,
+        "path": "optimization.minimizeOptions.xml.removeHiddenElements",
+        "type": "boolean",
+      },
+    ],
+    "description": "Remove ID-free SVG content that renders nothing: \`display=\\"none\\"\`, zero opacity outside clip paths, zero-size rectangles, circles, ellipses and images, paths and point lists that draw nothing, shapes that paint neither fill nor stroke, uses of what draws nothing, \`tref\` elements without a reference, and subtrees under \`visibility=\\"hidden\\"\` that never set it back. Off by default because such content can still be read, and zero opacity still receives pointer events; skip what a style, a \`switch\` or (for opacity and sizes) an ancestor's filter, mask or clip path can observe, and documents with stylesheets, scripts, animations or DTDs.",
+    "multiple": false,
+    "simpleType": "boolean",
+  },
   "optimization-minimize-options-xml-remove-metadata": Object {
     "configs": Array [
       Object {
@@ -13191,16 +13646,129 @@ Object {
     "multiple": false,
     "simpleType": "boolean",
   },
+  "optimization-minimize-options-xml-remove-off-canvas-paths": Object {
+    "configs": Array [
+      Object {
+        "description": "Remove unnamed SVG paths whose bounds, stroke included, lie wholly outside the root \`viewBox\`, outside transforms, filters, markers and styles. Off by default because a viewport of another aspect ratio letterboxes the \`viewBox\` and shows what lies past it.",
+        "multiple": false,
+        "path": "optimization.minimizeOptions.xml.removeOffCanvasPaths",
+        "type": "boolean",
+      },
+    ],
+    "description": "Remove unnamed SVG paths whose bounds, stroke included, lie wholly outside the root \`viewBox\`, outside transforms, filters, markers and styles. Off by default because a viewport of another aspect ratio letterboxes the \`viewBox\` and shows what lies past it.",
+    "multiple": false,
+    "simpleType": "boolean",
+  },
+  "optimization-minimize-options-xml-remove-raster-images": Object {
+    "configs": Array [
+      Object {
+        "description": "Remove SVG \`image\` elements referencing JPEG, PNG or GIF images. Off by default because those images disappear from the drawing.",
+        "multiple": false,
+        "path": "optimization.minimizeOptions.xml.removeRasterImages",
+        "type": "boolean",
+      },
+    ],
+    "description": "Remove SVG \`image\` elements referencing JPEG, PNG or GIF images. Off by default because those images disappear from the drawing.",
+    "multiple": false,
+    "simpleType": "boolean",
+  },
+  "optimization-minimize-options-xml-remove-scripts": Object {
+    "configs": Array [
+      Object {
+        "description": "Remove \`script\` elements, event handler and \`srcdoc\` attributes, \`javascript:\` and \`vbscript:\` URLs and links to HTML or SVG \`data:\` documents, for SVG that must not run code. Off by default because the image loses its behavior.",
+        "multiple": false,
+        "path": "optimization.minimizeOptions.xml.removeScripts",
+        "type": "boolean",
+      },
+    ],
+    "description": "Remove \`script\` elements, event handler and \`srcdoc\` attributes, \`javascript:\` and \`vbscript:\` URLs and links to HTML or SVG \`data:\` documents, for SVG that must not run code. Off by default because the image loses its behavior.",
+    "multiple": false,
+    "simpleType": "boolean",
+  },
+  "optimization-minimize-options-xml-remove-titles": Object {
+    "configs": Array [
+      Object {
+        "description": "Remove SVG \`title\` elements. Off by default because they name the image for assistive technology and tooltips.",
+        "multiple": false,
+        "path": "optimization.minimizeOptions.xml.removeTitles",
+        "type": "boolean",
+      },
+    ],
+    "description": "Remove SVG \`title\` elements. Off by default because they name the image for assistive technology and tooltips.",
+    "multiple": false,
+    "simpleType": "boolean",
+  },
+  "optimization-minimize-options-xml-remove-unknown-attributes": Object {
+    "configs": Array [
+      Object {
+        "description": "Remove unprefixed attributes that no SVG, ARIA or animation specification defines from the SVG elements, keeping \`data-\`, \`aria-\`, \`role\` and event handler attributes; \`\\"unsafe\\"\` drops \`role\` too, as svgo does by default, though assistive technology reads it. Off by default because scripts and CSS outside the document can read them; skip documents with stylesheets or scripts.",
+        "multiple": false,
+        "path": "optimization.minimizeOptions.xml.removeUnknownAttributes",
+        "type": "enum",
+        "values": Array [
+          "unsafe",
+        ],
+      },
+      Object {
+        "description": "Remove unprefixed attributes that no SVG, ARIA or animation specification defines from the SVG elements, keeping \`data-\`, \`aria-\`, \`role\` and event handler attributes; \`\\"unsafe\\"\` drops \`role\` too, as svgo does by default, though assistive technology reads it. Off by default because scripts and CSS outside the document can read them; skip documents with stylesheets or scripts.",
+        "multiple": false,
+        "path": "optimization.minimizeOptions.xml.removeUnknownAttributes",
+        "type": "boolean",
+      },
+    ],
+    "description": "Remove unprefixed attributes that no SVG, ARIA or animation specification defines from the SVG elements, keeping \`data-\`, \`aria-\`, \`role\` and event handler attributes; \`\\"unsafe\\"\` drops \`role\` too, as svgo does by default, though assistive technology reads it. Off by default because scripts and CSS outside the document can read them; skip documents with stylesheets or scripts.",
+    "multiple": false,
+    "simpleType": "string",
+  },
+  "optimization-minimize-options-xml-remove-unknown-elements": Object {
+    "configs": Array [
+      Object {
+        "description": "Remove SVG-namespace elements that no SVG specification defines, with their content, which renders nothing; a \`switch\` child stays. Off by default because scripts and CSS selectors outside the document can still find them.",
+        "multiple": false,
+        "path": "optimization.minimizeOptions.xml.removeUnknownElements",
+        "type": "boolean",
+      },
+    ],
+    "description": "Remove SVG-namespace elements that no SVG specification defines, with their content, which renders nothing; a \`switch\` child stays. Off by default because scripts and CSS selectors outside the document can still find them.",
+    "multiple": false,
+    "simpleType": "boolean",
+  },
   "optimization-minimize-options-xml-remove-unused-namespaces": Object {
     "configs": Array [
       Object {
-        "description": "Remove unused prefixed namespace declarations within SVG, preserving default namespaces and prefixes referenced in names or content. Off by default because scripts can observe namespace declarations.",
+        "description": "Remove unused prefixed namespace declarations within SVG, preserving default namespaces and prefixes referenced in names or content. On by default, since no name uses them; \`false\` keeps them for scripts that read namespace declarations.",
         "multiple": false,
         "path": "optimization.minimizeOptions.xml.removeUnusedNamespaces",
         "type": "boolean",
       },
     ],
-    "description": "Remove unused prefixed namespace declarations within SVG, preserving default namespaces and prefixes referenced in names or content. Off by default because scripts can observe namespace declarations.",
+    "description": "Remove unused prefixed namespace declarations within SVG, preserving default namespaces and prefixes referenced in names or content. On by default, since no name uses them; \`false\` keeps them for scripts that read namespace declarations.",
+    "multiple": false,
+    "simpleType": "boolean",
+  },
+  "optimization-minimize-options-xml-remove-view-box": Object {
+    "configs": Array [
+      Object {
+        "description": "Remove the root SVG element's \`viewBox\` where it restates its plain \`width\` and \`height\`. Off by default because the image then no longer scales when CSS gives it another size.",
+        "multiple": false,
+        "path": "optimization.minimizeOptions.xml.removeViewBox",
+        "type": "boolean",
+      },
+    ],
+    "description": "Remove the root SVG element's \`viewBox\` where it restates its plain \`width\` and \`height\`. Off by default because the image then no longer scales when CSS gives it another size.",
+    "multiple": false,
+    "simpleType": "boolean",
+  },
+  "optimization-minimize-options-xml-remove-xlink": Object {
+    "configs": Array [
+      Object {
+        "description": "Spell \`xlink:href\` as the SVG 2 \`href\` where an element has no \`href\`, a link's \`xlink:show\` as \`target\` and an \`xlink:title\` as a \`title\` child, and drop \`xlink:type=\\"simple\\"\`, so the XLink namespace declaration can go. Off by default because browsers before SVG 2 read only \`xlink:href\`.",
+        "multiple": false,
+        "path": "optimization.minimizeOptions.xml.removeXlink",
+        "type": "boolean",
+      },
+    ],
+    "description": "Spell \`xlink:href\` as the SVG 2 \`href\` where an element has no \`href\`, a link's \`xlink:show\` as \`target\` and an \`xlink:title\` as a \`title\` child, and drop \`xlink:type=\\"simple\\"\`, so the XLink namespace declaration can go. Off by default because browsers before SVG 2 read only \`xlink:href\`.",
     "multiple": false,
     "simpleType": "boolean",
   },
@@ -13220,39 +13788,39 @@ Object {
   "optimization-minimize-options-xml-shorten-colors": Object {
     "configs": Array [
       Object {
-        "description": "Shorten opaque SVG presentation colors using the CSS minifier, preserving paint servers, contextual colors and DTD-declared values. Off by default because selectors and scripts can observe attribute spelling.",
+        "description": "Shorten opaque SVG presentation colors using the CSS minifier, preserving paint servers, contextual colors and DTD-declared values. On by default, as \`minimize.html\` normalizes attribute spellings; \`false\` keeps the source spelling where a selector or script reads it.",
         "multiple": false,
         "path": "optimization.minimizeOptions.xml.shortenColors",
         "type": "boolean",
       },
     ],
-    "description": "Shorten opaque SVG presentation colors using the CSS minifier, preserving paint servers, contextual colors and DTD-declared values. Off by default because selectors and scripts can observe attribute spelling.",
+    "description": "Shorten opaque SVG presentation colors using the CSS minifier, preserving paint servers, contextual colors and DTD-declared values. On by default, as \`minimize.html\` normalizes attribute spellings; \`false\` keeps the source spelling where a selector or script reads it.",
     "multiple": false,
     "simpleType": "boolean",
   },
   "optimization-minimize-options-xml-shorten-numbers": Object {
     "configs": Array [
       Object {
-        "description": "Shorten SVG geometry and transform decimals and separators without rounding, changing units or rewriting exponent notation. Preserve DTD-declared values; off by default because selectors and scripts can observe attribute spelling.",
+        "description": "Shorten SVG geometry and transform decimals and separators without rounding, changing units or rewriting exponent notation. Preserve DTD-declared values. On by default, as \`minimize.html\` normalizes attribute spellings; \`false\` keeps the source spelling where a selector or script reads it.",
         "multiple": false,
         "path": "optimization.minimizeOptions.xml.shortenNumbers",
         "type": "boolean",
       },
     ],
-    "description": "Shorten SVG geometry and transform decimals and separators without rounding, changing units or rewriting exponent notation. Preserve DTD-declared values; off by default because selectors and scripts can observe attribute spelling.",
+    "description": "Shorten SVG geometry and transform decimals and separators without rounding, changing units or rewriting exponent notation. Preserve DTD-declared values. On by default, as \`minimize.html\` normalizes attribute spellings; \`false\` keeps the source spelling where a selector or script reads it.",
     "multiple": false,
     "simpleType": "boolean",
   },
   "optimization-minimize-options-xml-shorten-path-data": Object {
     "configs": Array [
       Object {
-        "description": "Compact SVG path numbers, repeated commands and separators without rounding or changing segments, preserving arc flags and DTD-declared values. Off by default because selectors and scripts can observe attribute spelling.",
+        "description": "Compact SVG path numbers, repeated commands and separators without rounding, preserving arc flags and DTD-declared values; drop segments that draw nothing, such as a line back to the start before \`z\`, where no marker, stylesheet, script, animation or ID can observe them. On by default, as \`minimize.html\` normalizes attribute spellings; \`false\` keeps the source spelling where a selector or script reads it.",
         "multiple": false,
         "path": "optimization.minimizeOptions.xml.shortenPathData",
         "type": "boolean",
       },
     ],
-    "description": "Compact SVG path numbers, repeated commands and separators without rounding or changing segments, preserving arc flags and DTD-declared values. Off by default because selectors and scripts can observe attribute spelling.",
+    "description": "Compact SVG path numbers, repeated commands and separators without rounding, preserving arc flags and DTD-declared values; drop segments that draw nothing, such as a line back to the start before \`z\`, where no marker, stylesheet, script, animation or ID can observe them. On by default, as \`minimize.html\` normalizes attribute spellings; \`false\` keeps the source spelling where a selector or script reads it.",
     "multiple": false,
     "simpleType": "boolean",
   },
@@ -13311,6 +13879,45 @@ Object {
     "multiple": false,
     "simpleType": "boolean",
   },
+  "optimization-minimize-xml-angle-precision": Object {
+    "configs": Array [
+      Object {
+        "description": "With \`convertTransforms\`, round the angle each SVG transform turns by to this many decimal places, a whole number from 0 to 15, as svgo's \`degPrecision\` does, and recompose what remains within \`precision\`. Off by default because the drawing turns by what the rounding drops.",
+        "multiple": false,
+        "path": "optimization.minimize.xml.anglePrecision",
+        "type": "number",
+      },
+    ],
+    "description": "With \`convertTransforms\`, round the angle each SVG transform turns by to this many decimal places, a whole number from 0 to 15, as svgo's \`degPrecision\` does, and recompose what remains within \`precision\`. Off by default because the drawing turns by what the rounding drops.",
+    "multiple": false,
+    "simpleType": "number",
+  },
+  "optimization-minimize-xml-apply-transforms": Object {
+    "configs": Array [
+      Object {
+        "description": "Bake each SVG path's \`transform\` into its path data, rounded to \`precision\` decimals (3 when unset), scaling a stroke the transform scales. Off by default because rounding moves points; skip paths with IDs, styles, markers, clip paths, masks, filters or \`url()\` paints, arcs under a skew, and documents with stylesheets, scripts or animations.",
+        "multiple": false,
+        "path": "optimization.minimize.xml.applyTransforms",
+        "type": "boolean",
+      },
+    ],
+    "description": "Bake each SVG path's \`transform\` into its path data, rounded to \`precision\` decimals (3 when unset), scaling a stroke the transform scales. Off by default because rounding moves points; skip paths with IDs, styles, markers, clip paths, masks, filters or \`url()\` paints, arcs under a skew, and documents with stylesheets, scripts or animations.",
+    "multiple": false,
+    "simpleType": "boolean",
+  },
+  "optimization-minimize-xml-cleanup-ids": Object {
+    "configs": Array [
+      Object {
+        "description": "Remove SVG IDs nothing in the document references and rename the rest to the shortest names, rewriting \`href\`, \`url()\` and ID-list references. Off by default because a reference from outside the document, such as a sprite's \`file.svg#icon\` or a page's \`getElementById\`, stops resolving; skip stylesheets, scripts, animations, duplicate IDs, \`xml:id\` and DTDs.",
+        "multiple": false,
+        "path": "optimization.minimize.xml.cleanupIds",
+        "type": "boolean",
+      },
+    ],
+    "description": "Remove SVG IDs nothing in the document references and rename the rest to the shortest names, rewriting \`href\`, \`url()\` and ID-list references. Off by default because a reference from outside the document, such as a sprite's \`file.svg#icon\` or a page's \`getElementById\`, stops resolving; skip stylesheets, scripts, animations, duplicate IDs, \`xml:id\` and DTDs.",
+    "multiple": false,
+    "simpleType": "boolean",
+  },
   "optimization-minimize-xml-cleanup-structure": Object {
     "configs": Array [
       Object {
@@ -13324,18 +13931,88 @@ Object {
     "multiple": false,
     "simpleType": "boolean",
   },
+  "optimization-minimize-xml-collapse-attribute-whitespace": Object {
+    "configs": Array [
+      Object {
+        "description": "Trim every SVG attribute value and collapse each run of whitespace in it to one space, as svgo's \`cleanupAttrs\` does, \`xmlns\` included. Off by default because a value whose spaces mean something, such as a \`data-\` attribute or a namespace name, changes.",
+        "multiple": false,
+        "path": "optimization.minimize.xml.collapseAttributeWhitespace",
+        "type": "boolean",
+      },
+    ],
+    "description": "Trim every SVG attribute value and collapse each run of whitespace in it to one space, as svgo's \`cleanupAttrs\` does, \`xmlns\` included. Off by default because a value whose spaces mean something, such as a \`data-\` attribute or a namespace name, changes.",
+    "multiple": false,
+    "simpleType": "boolean",
+  },
   "optimization-minimize-xml-collapse-whitespace": Object {
     "configs": Array [
       Object {
-        "description": "Remove whitespace-only text in known SVG containers, preserving text content, foreign content and \`xml:space\`. Off by default because scripts can observe whitespace nodes.",
+        "description": "Remove whitespace-only text in known SVG containers, under \`xml:space\` too since that lays out text alone, preserving text content and foreign content, and kept where a stylesheet reads \`:empty\` or is unread. On by default, since that text renders nothing; \`false\` keeps it for scripts, and for the stylesheets of a page that inlines the SVG, which read whitespace nodes.",
         "multiple": false,
         "path": "optimization.minimize.xml.collapseWhitespace",
         "type": "boolean",
       },
     ],
-    "description": "Remove whitespace-only text in known SVG containers, preserving text content, foreign content and \`xml:space\`. Off by default because scripts can observe whitespace nodes.",
+    "description": "Remove whitespace-only text in known SVG containers, under \`xml:space\` too since that lays out text alone, preserving text content and foreign content, and kept where a stylesheet reads \`:empty\` or is unread. On by default, since that text renders nothing; \`false\` keeps it for scripts, and for the stylesheets of a page that inlines the SVG, which read whitespace nodes.",
     "multiple": false,
     "simpleType": "boolean",
+  },
+  "optimization-minimize-xml-comments": Object {
+    "configs": Array [
+      Object {
+        "description": "Which comments survive. \`\\"some\\"\`, the default, keeps an XML legal notice: a comment opening with \`!\` or annotated \`@license\` or \`@preserve\`; \`true\` (or \`\\"all\\"\`) keeps every comment and \`false\` keeps none; a string is read as a regular expression source, and it, a \`RegExp\` or a \`(comment) => boolean\` predicate is asked about each comment's own text and keeps the ones it accepts, standing in for the default rule rather than beside it. A \`<?…?>\` processing instruction is no comment and stays whatever this says. A predicate is handed to the minimizer's worker pool as source, so it must not close over anything.",
+        "multiple": false,
+        "path": "optimization.minimize.xml.comments",
+        "type": "enum",
+        "values": Array [
+          "all",
+          "some",
+        ],
+      },
+      Object {
+        "description": "Which comments survive. \`\\"some\\"\`, the default, keeps an XML legal notice: a comment opening with \`!\` or annotated \`@license\` or \`@preserve\`; \`true\` (or \`\\"all\\"\`) keeps every comment and \`false\` keeps none; a string is read as a regular expression source, and it, a \`RegExp\` or a \`(comment) => boolean\` predicate is asked about each comment's own text and keeps the ones it accepts, standing in for the default rule rather than beside it. A \`<?…?>\` processing instruction is no comment and stays whatever this says. A predicate is handed to the minimizer's worker pool as source, so it must not close over anything.",
+        "multiple": false,
+        "path": "optimization.minimize.xml.comments",
+        "type": "RegExp",
+      },
+      Object {
+        "description": "Which comments survive. \`\\"some\\"\`, the default, keeps an XML legal notice: a comment opening with \`!\` or annotated \`@license\` or \`@preserve\`; \`true\` (or \`\\"all\\"\`) keeps every comment and \`false\` keeps none; a string is read as a regular expression source, and it, a \`RegExp\` or a \`(comment) => boolean\` predicate is asked about each comment's own text and keeps the ones it accepts, standing in for the default rule rather than beside it. A \`<?…?>\` processing instruction is no comment and stays whatever this says. A predicate is handed to the minimizer's worker pool as source, so it must not close over anything.",
+        "multiple": false,
+        "path": "optimization.minimize.xml.comments",
+        "type": "boolean",
+      },
+      Object {
+        "description": "Which comments survive. \`\\"some\\"\`, the default, keeps an XML legal notice: a comment opening with \`!\` or annotated \`@license\` or \`@preserve\`; \`true\` (or \`\\"all\\"\`) keeps every comment and \`false\` keeps none; a string is read as a regular expression source, and it, a \`RegExp\` or a \`(comment) => boolean\` predicate is asked about each comment's own text and keeps the ones it accepts, standing in for the default rule rather than beside it. A \`<?…?>\` processing instruction is no comment and stays whatever this says. A predicate is handed to the minimizer's worker pool as source, so it must not close over anything.",
+        "multiple": false,
+        "path": "optimization.minimize.xml.comments",
+        "type": "string",
+      },
+    ],
+    "description": "Which comments survive. \`\\"some\\"\`, the default, keeps an XML legal notice: a comment opening with \`!\` or annotated \`@license\` or \`@preserve\`; \`true\` (or \`\\"all\\"\`) keeps every comment and \`false\` keeps none; a string is read as a regular expression source, and it, a \`RegExp\` or a \`(comment) => boolean\` predicate is asked about each comment's own text and keeps the ones it accepts, standing in for the default rule rather than beside it. A \`<?…?>\` processing instruction is no comment and stays whatever this says. A predicate is handed to the minimizer's worker pool as source, so it must not close over anything.",
+    "multiple": false,
+    "simpleType": "string",
+  },
+  "optimization-minimize-xml-convert-curves-to-arcs": Object {
+    "configs": Array [
+      Object {
+        "description": "With \`shortenPathData\`, write SVG path cubic curves that stay within \`precision\` decimals (3 when unset) of one circle as arcs of it, joining neighbors on the same circle, other cubics as quadratics within that error, and nearly flat circular arcs as lines. \`\\"loose\\"\` fits as svgo's \`makeArcs\` does instead: at a curve's quarter points, against its unrounded ends, writing the rounded radius unchecked, so arcs can stray past the precision. Off by default because the arc is a true circle, not the curve; skip documents with markers, stylesheets, scripts or animations.",
+        "multiple": false,
+        "path": "optimization.minimize.xml.convertCurvesToArcs",
+        "type": "enum",
+        "values": Array [
+          "loose",
+        ],
+      },
+      Object {
+        "description": "With \`shortenPathData\`, write SVG path cubic curves that stay within \`precision\` decimals (3 when unset) of one circle as arcs of it, joining neighbors on the same circle, other cubics as quadratics within that error, and nearly flat circular arcs as lines. \`\\"loose\\"\` fits as svgo's \`makeArcs\` does instead: at a curve's quarter points, against its unrounded ends, writing the rounded radius unchecked, so arcs can stray past the precision. Off by default because the arc is a true circle, not the curve; skip documents with markers, stylesheets, scripts or animations.",
+        "multiple": false,
+        "path": "optimization.minimize.xml.convertCurvesToArcs",
+        "type": "boolean",
+      },
+    ],
+    "description": "With \`shortenPathData\`, write SVG path cubic curves that stay within \`precision\` decimals (3 when unset) of one circle as arcs of it, joining neighbors on the same circle, other cubics as quadratics within that error, and nearly flat circular arcs as lines. \`\\"loose\\"\` fits as svgo's \`makeArcs\` does instead: at a curve's quarter points, against its unrounded ends, writing the rounded radius unchecked, so arcs can stray past the precision. Off by default because the arc is a true circle, not the curve; skip documents with markers, stylesheets, scripts or animations.",
+    "multiple": false,
+    "simpleType": "string",
   },
   "optimization-minimize-xml-convert-shapes": Object {
     "configs": Array [
@@ -13347,6 +14024,71 @@ Object {
       },
     ],
     "description": "Convert leaf SVG lines, polylines and polygons to shorter paths with identical coordinates and vertices, and equal-radius ellipses to circles. Off by default because consumers can observe element types; skip documents with stylesheets, scripts, animations or DTDs.",
+    "multiple": false,
+    "simpleType": "boolean",
+  },
+  "optimization-minimize-xml-convert-transforms": Object {
+    "configs": Array [
+      Object {
+        "description": "With \`shortenNumbers\`, recompose each SVG transform list as the shortest list whose matrix matches it within \`precision\` decimals (3 when unset), such as a \`matrix()\` becoming \`rotate(-45 261.757 -252.243)\`. Off by default because the result is rounded, not exact.",
+        "multiple": false,
+        "path": "optimization.minimize.xml.convertTransforms",
+        "type": "boolean",
+      },
+    ],
+    "description": "With \`shortenNumbers\`, recompose each SVG transform list as the shortest list whose matrix matches it within \`precision\` decimals (3 when unset), such as a \`matrix()\` becoming \`rotate(-45 261.757 -252.243)\`. Off by default because the result is rounded, not exact.",
+    "multiple": false,
+    "simpleType": "boolean",
+  },
+  "optimization-minimize-xml-inline-style-pseudo-classes": Object {
+    "configs": Array [
+      Object {
+        "description": "A pseudo-class, with or without its colon.",
+        "multiple": true,
+        "path": "optimization.minimize.xml.inlineStylePseudoClasses[]",
+        "type": "string",
+      },
+    ],
+    "description": "A pseudo-class, with or without its colon.",
+    "multiple": true,
+    "simpleType": "string",
+  },
+  "optimization-minimize-xml-inline-style-pseudo-classes-reset": Object {
+    "configs": Array [
+      Object {
+        "description": "Clear all items provided in 'optimization.minimize.xml.inlineStylePseudoClasses' configuration. With \`inlineStyles\`, inline rules whose selectors use these pseudo-classes, such as \`:hover\`, as if they always held, as svgo's \`usePseudos\` does. Off by default because a style meant for a state then always applies.",
+        "multiple": false,
+        "path": "optimization.minimize.xml.inlineStylePseudoClasses",
+        "type": "reset",
+      },
+    ],
+    "description": "Clear all items provided in 'optimization.minimize.xml.inlineStylePseudoClasses' configuration. With \`inlineStyles\`, inline rules whose selectors use these pseudo-classes, such as \`:hover\`, as if they always held, as svgo's \`usePseudos\` does. Off by default because a style meant for a state then always applies.",
+    "multiple": false,
+    "simpleType": "boolean",
+  },
+  "optimization-minimize-xml-inline-styles": Object {
+    "configs": Array [
+      Object {
+        "description": "Move the rules of SVG stylesheets into the style attributes of the elements they match, in cascade order before each element's own, then drop the stylesheets and the classes they named, where every selector uses types, classes, IDs, attributes, tree-structural pseudo-classes or \`:not()\` and the result is no larger. Off by default because scripts and external CSS can observe classes and stylesheets.",
+        "multiple": false,
+        "path": "optimization.minimize.xml.inlineStyles",
+        "type": "boolean",
+      },
+    ],
+    "description": "Move the rules of SVG stylesheets into the style attributes of the elements they match, in cascade order before each element's own, then drop the stylesheets and the classes they named, where every selector uses types, classes, IDs, attributes, tree-structural pseudo-classes or \`:not()\` and the result is no larger. Off by default because scripts and external CSS can observe classes and stylesheets.",
+    "multiple": false,
+    "simpleType": "boolean",
+  },
+  "optimization-minimize-xml-merge-disjoint-paths": Object {
+    "configs": Array [
+      Object {
+        "description": "Merge adjacent SVG paths of any shape with the same attributes whose bounds, stroke included, do not overlap, outside IDs, styles, markers, dashes, clips, masks, filters and \`url()\` paint. Off by default because anti-aliasing can blend a pixel both paths reach differently once merged.",
+        "multiple": false,
+        "path": "optimization.minimize.xml.mergeDisjointPaths",
+        "type": "boolean",
+      },
+    ],
+    "description": "Merge adjacent SVG paths of any shape with the same attributes whose bounds, stroke included, do not overlap, outside IDs, styles, markers, dashes, clips, masks, filters and \`url()\` paint. Off by default because anti-aliasing can blend a pixel both paths reach differently once merged.",
     "multiple": false,
     "simpleType": "boolean",
   },
@@ -13363,6 +14105,106 @@ Object {
     "multiple": false,
     "simpleType": "boolean",
   },
+  "optimization-minimize-xml-precision": Object {
+    "configs": Array [
+      Object {
+        "description": "Round SVG geometry, path data, transforms and presentation numbers to this many decimal places, a whole number from 0 to 15, wherever \`shortenNumbers\` and \`shortenPathData\` shorten them. Path points round where they land, so error never accumulates, and curves and arcs that draw straight lines become lines. Off by default because rounding moves geometry; svgo rounds to 3.",
+        "multiple": false,
+        "path": "optimization.minimize.xml.precision",
+        "type": "number",
+      },
+    ],
+    "description": "Round SVG geometry, path data, transforms and presentation numbers to this many decimal places, a whole number from 0 to 15, wherever \`shortenNumbers\` and \`shortenPathData\` shorten them. Path points round where they land, so error never accumulates, and curves and arcs that draw straight lines become lines. Off by default because rounding moves geometry; svgo rounds to 3.",
+    "multiple": false,
+    "simpleType": "number",
+  },
+  "optimization-minimize-xml-remove-attributes": Object {
+    "configs": Array [
+      Object {
+        "description": "An \`element:attribute:value\` pattern of attributes to remove.",
+        "multiple": true,
+        "path": "optimization.minimize.xml.removeAttributes[]",
+        "type": "string",
+      },
+    ],
+    "description": "An \`element:attribute:value\` pattern of attributes to remove.",
+    "multiple": true,
+    "simpleType": "string",
+  },
+  "optimization-minimize-xml-remove-attributes-reset": Object {
+    "configs": Array [
+      Object {
+        "description": "Clear all items provided in 'optimization.minimize.xml.removeAttributes' configuration. Remove attributes matching \`element:attribute:value\` patterns, each part a case-insensitive regular expression matched whole, \`*\` matching anything; a missing element or value part matches any. Off by default because only the author knows which attributes the image can lose.",
+        "multiple": false,
+        "path": "optimization.minimize.xml.removeAttributes",
+        "type": "reset",
+      },
+    ],
+    "description": "Clear all items provided in 'optimization.minimize.xml.removeAttributes' configuration. Remove attributes matching \`element:attribute:value\` patterns, each part a case-insensitive regular expression matched whole, \`*\` matching anything; a missing element or value part matches any. Off by default because only the author knows which attributes the image can lose.",
+    "multiple": false,
+    "simpleType": "boolean",
+  },
+  "optimization-minimize-xml-remove-deprecated-attributes": Object {
+    "configs": Array [
+      Object {
+        "description": "Write an SVG element's \`xml:lang\` as \`lang\` in place of a \`lang\` it overrides; \`\\"unsafe\\"\` drops \`xml:lang\` instead, as svgo's \`removeUnsafe\` does, losing the language it names. Off by default because SVG 1.1 readers know only \`xml:lang\`.",
+        "multiple": false,
+        "path": "optimization.minimize.xml.removeDeprecatedAttributes",
+        "type": "enum",
+        "values": Array [
+          "unsafe",
+        ],
+      },
+      Object {
+        "description": "Write an SVG element's \`xml:lang\` as \`lang\` in place of a \`lang\` it overrides; \`\\"unsafe\\"\` drops \`xml:lang\` instead, as svgo's \`removeUnsafe\` does, losing the language it names. Off by default because SVG 1.1 readers know only \`xml:lang\`.",
+        "multiple": false,
+        "path": "optimization.minimize.xml.removeDeprecatedAttributes",
+        "type": "boolean",
+      },
+    ],
+    "description": "Write an SVG element's \`xml:lang\` as \`lang\` in place of a \`lang\` it overrides; \`\\"unsafe\\"\` drops \`xml:lang\` instead, as svgo's \`removeUnsafe\` does, losing the language it names. Off by default because SVG 1.1 readers know only \`xml:lang\`.",
+    "multiple": false,
+    "simpleType": "string",
+  },
+  "optimization-minimize-xml-remove-descriptions": Object {
+    "configs": Array [
+      Object {
+        "description": "Remove SVG \`desc\` elements. Off by default because they describe the image for assistive technology.",
+        "multiple": false,
+        "path": "optimization.minimize.xml.removeDescriptions",
+        "type": "boolean",
+      },
+    ],
+    "description": "Remove SVG \`desc\` elements. Off by default because they describe the image for assistive technology.",
+    "multiple": false,
+    "simpleType": "boolean",
+  },
+  "optimization-minimize-xml-remove-dimensions": Object {
+    "configs": Array [
+      Object {
+        "description": "Remove the root SVG element's \`width\` and \`height\`, moving plain ones into a missing \`viewBox\`, so the image scales to whatever box it is placed in. Off by default because the image loses its intrinsic size.",
+        "multiple": false,
+        "path": "optimization.minimize.xml.removeDimensions",
+        "type": "boolean",
+      },
+    ],
+    "description": "Remove the root SVG element's \`width\` and \`height\`, moving plain ones into a missing \`viewBox\`, so the image scales to whatever box it is placed in. Off by default because the image loses its intrinsic size.",
+    "multiple": false,
+    "simpleType": "boolean",
+  },
+  "optimization-minimize-xml-remove-doctype": Object {
+    "configs": Array [
+      Object {
+        "description": "Remove a DOCTYPE without an internal subset where no entity reference needs one. Off by default because a validating consumer reads the DTD it names.",
+        "multiple": false,
+        "path": "optimization.minimize.xml.removeDoctype",
+        "type": "boolean",
+      },
+    ],
+    "description": "Remove a DOCTYPE without an internal subset where no entity reference needs one. Off by default because a validating consumer reads the DTD it names.",
+    "multiple": false,
+    "simpleType": "boolean",
+  },
   "optimization-minimize-xml-remove-editor-data": Object {
     "configs": Array [
       Object {
@@ -13376,16 +14218,68 @@ Object {
     "multiple": false,
     "simpleType": "boolean",
   },
+  "optimization-minimize-xml-remove-elements-class": Object {
+    "configs": Array [
+      Object {
+        "description": "A class whose elements are removed.",
+        "multiple": true,
+        "path": "optimization.minimize.xml.removeElements.class[]",
+        "type": "string",
+      },
+    ],
+    "description": "A class whose elements are removed.",
+    "multiple": true,
+    "simpleType": "string",
+  },
+  "optimization-minimize-xml-remove-elements-class-reset": Object {
+    "configs": Array [
+      Object {
+        "description": "Clear all items provided in 'optimization.minimize.xml.removeElements.class' configuration. Classes whose elements are removed.",
+        "multiple": false,
+        "path": "optimization.minimize.xml.removeElements.class",
+        "type": "reset",
+      },
+    ],
+    "description": "Clear all items provided in 'optimization.minimize.xml.removeElements.class' configuration. Classes whose elements are removed.",
+    "multiple": false,
+    "simpleType": "boolean",
+  },
+  "optimization-minimize-xml-remove-elements-id": Object {
+    "configs": Array [
+      Object {
+        "description": "An ID whose element is removed.",
+        "multiple": true,
+        "path": "optimization.minimize.xml.removeElements.id[]",
+        "type": "string",
+      },
+    ],
+    "description": "An ID whose element is removed.",
+    "multiple": true,
+    "simpleType": "string",
+  },
+  "optimization-minimize-xml-remove-elements-id-reset": Object {
+    "configs": Array [
+      Object {
+        "description": "Clear all items provided in 'optimization.minimize.xml.removeElements.id' configuration. IDs whose elements are removed.",
+        "multiple": false,
+        "path": "optimization.minimize.xml.removeElements.id",
+        "type": "reset",
+      },
+    ],
+    "description": "Clear all items provided in 'optimization.minimize.xml.removeElements.id' configuration. IDs whose elements are removed.",
+    "multiple": false,
+    "simpleType": "boolean",
+  },
   "optimization-minimize-xml-remove-empty-attributes": Object {
     "configs": Array [
       Object {
-        "description": "Remove empty \`class\`, \`id\` and \`style\` attributes on SVG elements unless the DTD declares them. Off by default because selectors and scripts can observe attribute presence.",
+        "description": "Remove empty \`class\`, \`id\` and \`style\` attributes on SVG elements unless the DTD declares them, and other unprefixed empty SVG attributes that read as absent, keeping links, languages, conditional tests, ARIA, data and event attributes. Off by default because selectors and scripts can observe attribute presence.",
         "multiple": false,
         "path": "optimization.minimize.xml.removeEmptyAttributes",
         "type": "boolean",
       },
     ],
-    "description": "Remove empty \`class\`, \`id\` and \`style\` attributes on SVG elements unless the DTD declares them. Off by default because selectors and scripts can observe attribute presence.",
+    "description": "Remove empty \`class\`, \`id\` and \`style\` attributes on SVG elements unless the DTD declares them, and other unprefixed empty SVG attributes that read as absent, keeping links, languages, conditional tests, ARIA, data and event attributes. Off by default because selectors and scripts can observe attribute presence.",
     "multiple": false,
     "simpleType": "boolean",
   },
@@ -13402,6 +14296,19 @@ Object {
     "multiple": false,
     "simpleType": "boolean",
   },
+  "optimization-minimize-xml-remove-hidden-elements": Object {
+    "configs": Array [
+      Object {
+        "description": "Remove ID-free SVG content that renders nothing: \`display=\\"none\\"\`, zero opacity outside clip paths, zero-size rectangles, circles, ellipses and images, paths and point lists that draw nothing, shapes that paint neither fill nor stroke, uses of what draws nothing, \`tref\` elements without a reference, and subtrees under \`visibility=\\"hidden\\"\` that never set it back. Off by default because such content can still be read, and zero opacity still receives pointer events; skip what a style, a \`switch\` or (for opacity and sizes) an ancestor's filter, mask or clip path can observe, and documents with stylesheets, scripts, animations or DTDs.",
+        "multiple": false,
+        "path": "optimization.minimize.xml.removeHiddenElements",
+        "type": "boolean",
+      },
+    ],
+    "description": "Remove ID-free SVG content that renders nothing: \`display=\\"none\\"\`, zero opacity outside clip paths, zero-size rectangles, circles, ellipses and images, paths and point lists that draw nothing, shapes that paint neither fill nor stroke, uses of what draws nothing, \`tref\` elements without a reference, and subtrees under \`visibility=\\"hidden\\"\` that never set it back. Off by default because such content can still be read, and zero opacity still receives pointer events; skip what a style, a \`switch\` or (for opacity and sizes) an ancestor's filter, mask or clip path can observe, and documents with stylesheets, scripts, animations or DTDs.",
+    "multiple": false,
+    "simpleType": "boolean",
+  },
   "optimization-minimize-xml-remove-metadata": Object {
     "configs": Array [
       Object {
@@ -13415,16 +14322,129 @@ Object {
     "multiple": false,
     "simpleType": "boolean",
   },
+  "optimization-minimize-xml-remove-off-canvas-paths": Object {
+    "configs": Array [
+      Object {
+        "description": "Remove unnamed SVG paths whose bounds, stroke included, lie wholly outside the root \`viewBox\`, outside transforms, filters, markers and styles. Off by default because a viewport of another aspect ratio letterboxes the \`viewBox\` and shows what lies past it.",
+        "multiple": false,
+        "path": "optimization.minimize.xml.removeOffCanvasPaths",
+        "type": "boolean",
+      },
+    ],
+    "description": "Remove unnamed SVG paths whose bounds, stroke included, lie wholly outside the root \`viewBox\`, outside transforms, filters, markers and styles. Off by default because a viewport of another aspect ratio letterboxes the \`viewBox\` and shows what lies past it.",
+    "multiple": false,
+    "simpleType": "boolean",
+  },
+  "optimization-minimize-xml-remove-raster-images": Object {
+    "configs": Array [
+      Object {
+        "description": "Remove SVG \`image\` elements referencing JPEG, PNG or GIF images. Off by default because those images disappear from the drawing.",
+        "multiple": false,
+        "path": "optimization.minimize.xml.removeRasterImages",
+        "type": "boolean",
+      },
+    ],
+    "description": "Remove SVG \`image\` elements referencing JPEG, PNG or GIF images. Off by default because those images disappear from the drawing.",
+    "multiple": false,
+    "simpleType": "boolean",
+  },
+  "optimization-minimize-xml-remove-scripts": Object {
+    "configs": Array [
+      Object {
+        "description": "Remove \`script\` elements, event handler and \`srcdoc\` attributes, \`javascript:\` and \`vbscript:\` URLs and links to HTML or SVG \`data:\` documents, for SVG that must not run code. Off by default because the image loses its behavior.",
+        "multiple": false,
+        "path": "optimization.minimize.xml.removeScripts",
+        "type": "boolean",
+      },
+    ],
+    "description": "Remove \`script\` elements, event handler and \`srcdoc\` attributes, \`javascript:\` and \`vbscript:\` URLs and links to HTML or SVG \`data:\` documents, for SVG that must not run code. Off by default because the image loses its behavior.",
+    "multiple": false,
+    "simpleType": "boolean",
+  },
+  "optimization-minimize-xml-remove-titles": Object {
+    "configs": Array [
+      Object {
+        "description": "Remove SVG \`title\` elements. Off by default because they name the image for assistive technology and tooltips.",
+        "multiple": false,
+        "path": "optimization.minimize.xml.removeTitles",
+        "type": "boolean",
+      },
+    ],
+    "description": "Remove SVG \`title\` elements. Off by default because they name the image for assistive technology and tooltips.",
+    "multiple": false,
+    "simpleType": "boolean",
+  },
+  "optimization-minimize-xml-remove-unknown-attributes": Object {
+    "configs": Array [
+      Object {
+        "description": "Remove unprefixed attributes that no SVG, ARIA or animation specification defines from the SVG elements, keeping \`data-\`, \`aria-\`, \`role\` and event handler attributes; \`\\"unsafe\\"\` drops \`role\` too, as svgo does by default, though assistive technology reads it. Off by default because scripts and CSS outside the document can read them; skip documents with stylesheets or scripts.",
+        "multiple": false,
+        "path": "optimization.minimize.xml.removeUnknownAttributes",
+        "type": "enum",
+        "values": Array [
+          "unsafe",
+        ],
+      },
+      Object {
+        "description": "Remove unprefixed attributes that no SVG, ARIA or animation specification defines from the SVG elements, keeping \`data-\`, \`aria-\`, \`role\` and event handler attributes; \`\\"unsafe\\"\` drops \`role\` too, as svgo does by default, though assistive technology reads it. Off by default because scripts and CSS outside the document can read them; skip documents with stylesheets or scripts.",
+        "multiple": false,
+        "path": "optimization.minimize.xml.removeUnknownAttributes",
+        "type": "boolean",
+      },
+    ],
+    "description": "Remove unprefixed attributes that no SVG, ARIA or animation specification defines from the SVG elements, keeping \`data-\`, \`aria-\`, \`role\` and event handler attributes; \`\\"unsafe\\"\` drops \`role\` too, as svgo does by default, though assistive technology reads it. Off by default because scripts and CSS outside the document can read them; skip documents with stylesheets or scripts.",
+    "multiple": false,
+    "simpleType": "string",
+  },
+  "optimization-minimize-xml-remove-unknown-elements": Object {
+    "configs": Array [
+      Object {
+        "description": "Remove SVG-namespace elements that no SVG specification defines, with their content, which renders nothing; a \`switch\` child stays. Off by default because scripts and CSS selectors outside the document can still find them.",
+        "multiple": false,
+        "path": "optimization.minimize.xml.removeUnknownElements",
+        "type": "boolean",
+      },
+    ],
+    "description": "Remove SVG-namespace elements that no SVG specification defines, with their content, which renders nothing; a \`switch\` child stays. Off by default because scripts and CSS selectors outside the document can still find them.",
+    "multiple": false,
+    "simpleType": "boolean",
+  },
   "optimization-minimize-xml-remove-unused-namespaces": Object {
     "configs": Array [
       Object {
-        "description": "Remove unused prefixed namespace declarations within SVG, preserving default namespaces and prefixes referenced in names or content. Off by default because scripts can observe namespace declarations.",
+        "description": "Remove unused prefixed namespace declarations within SVG, preserving default namespaces and prefixes referenced in names or content. On by default, since no name uses them; \`false\` keeps them for scripts that read namespace declarations.",
         "multiple": false,
         "path": "optimization.minimize.xml.removeUnusedNamespaces",
         "type": "boolean",
       },
     ],
-    "description": "Remove unused prefixed namespace declarations within SVG, preserving default namespaces and prefixes referenced in names or content. Off by default because scripts can observe namespace declarations.",
+    "description": "Remove unused prefixed namespace declarations within SVG, preserving default namespaces and prefixes referenced in names or content. On by default, since no name uses them; \`false\` keeps them for scripts that read namespace declarations.",
+    "multiple": false,
+    "simpleType": "boolean",
+  },
+  "optimization-minimize-xml-remove-view-box": Object {
+    "configs": Array [
+      Object {
+        "description": "Remove the root SVG element's \`viewBox\` where it restates its plain \`width\` and \`height\`. Off by default because the image then no longer scales when CSS gives it another size.",
+        "multiple": false,
+        "path": "optimization.minimize.xml.removeViewBox",
+        "type": "boolean",
+      },
+    ],
+    "description": "Remove the root SVG element's \`viewBox\` where it restates its plain \`width\` and \`height\`. Off by default because the image then no longer scales when CSS gives it another size.",
+    "multiple": false,
+    "simpleType": "boolean",
+  },
+  "optimization-minimize-xml-remove-xlink": Object {
+    "configs": Array [
+      Object {
+        "description": "Spell \`xlink:href\` as the SVG 2 \`href\` where an element has no \`href\`, a link's \`xlink:show\` as \`target\` and an \`xlink:title\` as a \`title\` child, and drop \`xlink:type=\\"simple\\"\`, so the XLink namespace declaration can go. Off by default because browsers before SVG 2 read only \`xlink:href\`.",
+        "multiple": false,
+        "path": "optimization.minimize.xml.removeXlink",
+        "type": "boolean",
+      },
+    ],
+    "description": "Spell \`xlink:href\` as the SVG 2 \`href\` where an element has no \`href\`, a link's \`xlink:show\` as \`target\` and an \`xlink:title\` as a \`title\` child, and drop \`xlink:type=\\"simple\\"\`, so the XLink namespace declaration can go. Off by default because browsers before SVG 2 read only \`xlink:href\`.",
     "multiple": false,
     "simpleType": "boolean",
   },
@@ -13444,39 +14464,39 @@ Object {
   "optimization-minimize-xml-shorten-colors": Object {
     "configs": Array [
       Object {
-        "description": "Shorten opaque SVG presentation colors using the CSS minifier, preserving paint servers, contextual colors and DTD-declared values. Off by default because selectors and scripts can observe attribute spelling.",
+        "description": "Shorten opaque SVG presentation colors using the CSS minifier, preserving paint servers, contextual colors and DTD-declared values. On by default, as \`minimize.html\` normalizes attribute spellings; \`false\` keeps the source spelling where a selector or script reads it.",
         "multiple": false,
         "path": "optimization.minimize.xml.shortenColors",
         "type": "boolean",
       },
     ],
-    "description": "Shorten opaque SVG presentation colors using the CSS minifier, preserving paint servers, contextual colors and DTD-declared values. Off by default because selectors and scripts can observe attribute spelling.",
+    "description": "Shorten opaque SVG presentation colors using the CSS minifier, preserving paint servers, contextual colors and DTD-declared values. On by default, as \`minimize.html\` normalizes attribute spellings; \`false\` keeps the source spelling where a selector or script reads it.",
     "multiple": false,
     "simpleType": "boolean",
   },
   "optimization-minimize-xml-shorten-numbers": Object {
     "configs": Array [
       Object {
-        "description": "Shorten SVG geometry and transform decimals and separators without rounding, changing units or rewriting exponent notation. Preserve DTD-declared values; off by default because selectors and scripts can observe attribute spelling.",
+        "description": "Shorten SVG geometry and transform decimals and separators without rounding, changing units or rewriting exponent notation. Preserve DTD-declared values. On by default, as \`minimize.html\` normalizes attribute spellings; \`false\` keeps the source spelling where a selector or script reads it.",
         "multiple": false,
         "path": "optimization.minimize.xml.shortenNumbers",
         "type": "boolean",
       },
     ],
-    "description": "Shorten SVG geometry and transform decimals and separators without rounding, changing units or rewriting exponent notation. Preserve DTD-declared values; off by default because selectors and scripts can observe attribute spelling.",
+    "description": "Shorten SVG geometry and transform decimals and separators without rounding, changing units or rewriting exponent notation. Preserve DTD-declared values. On by default, as \`minimize.html\` normalizes attribute spellings; \`false\` keeps the source spelling where a selector or script reads it.",
     "multiple": false,
     "simpleType": "boolean",
   },
   "optimization-minimize-xml-shorten-path-data": Object {
     "configs": Array [
       Object {
-        "description": "Compact SVG path numbers, repeated commands and separators without rounding or changing segments, preserving arc flags and DTD-declared values. Off by default because selectors and scripts can observe attribute spelling.",
+        "description": "Compact SVG path numbers, repeated commands and separators without rounding, preserving arc flags and DTD-declared values; drop segments that draw nothing, such as a line back to the start before \`z\`, where no marker, stylesheet, script, animation or ID can observe them. On by default, as \`minimize.html\` normalizes attribute spellings; \`false\` keeps the source spelling where a selector or script reads it.",
         "multiple": false,
         "path": "optimization.minimize.xml.shortenPathData",
         "type": "boolean",
       },
     ],
-    "description": "Compact SVG path numbers, repeated commands and separators without rounding or changing segments, preserving arc flags and DTD-declared values. Off by default because selectors and scripts can observe attribute spelling.",
+    "description": "Compact SVG path numbers, repeated commands and separators without rounding, preserving arc flags and DTD-declared values; drop segments that draw nothing, such as a line back to the start before \`z\`, where no marker, stylesheet, script, animation or ID can observe them. On by default, as \`minimize.html\` normalizes attribute spellings; \`false\` keeps the source spelling where a selector or script reads it.",
     "multiple": false,
     "simpleType": "boolean",
   },
@@ -14101,26 +15121,26 @@ Object {
         "type": "path",
       },
       Object {
-        "description": "Where files may be written, copied and cleaned outside of 'output.path'. 'true' allows anywhere, 'false' nowhere, and a list allows only inside those directories. When unset, assets plugins emit there are still written (refused with 'experiments.futureDefaults'), while 'output.copy' and 'output.clean' stay inside 'output.path'.",
+        "description": "Where files may be written, copied and cleaned outside of 'output.path'. 'true' allows anywhere, 'false' nowhere, and a list allows only inside those directories. When unset, assets plugins emit and 'output.copy' copies there are still written, and 'output.clean' removes them once stale, each with a warning (refused with 'experiments.futureDefaults').",
         "multiple": false,
         "path": "output.allowOutside",
         "type": "boolean",
       },
     ],
-    "description": "Absolute path of a directory outside of 'output.path' where files may be written, copied and cleaned. Where files may be written, copied and cleaned outside of 'output.path'. 'true' allows anywhere, 'false' nowhere, and a list allows only inside those directories. When unset, assets plugins emit there are still written (refused with 'experiments.futureDefaults'), while 'output.copy' and 'output.clean' stay inside 'output.path'.",
+    "description": "Absolute path of a directory outside of 'output.path' where files may be written, copied and cleaned. Where files may be written, copied and cleaned outside of 'output.path'. 'true' allows anywhere, 'false' nowhere, and a list allows only inside those directories. When unset, assets plugins emit and 'output.copy' copies there are still written, and 'output.clean' removes them once stale, each with a warning (refused with 'experiments.futureDefaults').",
     "multiple": true,
     "simpleType": "string",
   },
   "output-allow-outside-reset": Object {
     "configs": Array [
       Object {
-        "description": "Clear all items provided in 'output.allowOutside' configuration. Where files may be written, copied and cleaned outside of 'output.path'. 'true' allows anywhere, 'false' nowhere, and a list allows only inside those directories. When unset, assets plugins emit there are still written (refused with 'experiments.futureDefaults'), while 'output.copy' and 'output.clean' stay inside 'output.path'.",
+        "description": "Clear all items provided in 'output.allowOutside' configuration. Where files may be written, copied and cleaned outside of 'output.path'. 'true' allows anywhere, 'false' nowhere, and a list allows only inside those directories. When unset, assets plugins emit and 'output.copy' copies there are still written, and 'output.clean' removes them once stale, each with a warning (refused with 'experiments.futureDefaults').",
         "multiple": false,
         "path": "output.allowOutside",
         "type": "reset",
       },
     ],
-    "description": "Clear all items provided in 'output.allowOutside' configuration. Where files may be written, copied and cleaned outside of 'output.path'. 'true' allows anywhere, 'false' nowhere, and a list allows only inside those directories. When unset, assets plugins emit there are still written (refused with 'experiments.futureDefaults'), while 'output.copy' and 'output.clean' stay inside 'output.path'.",
+    "description": "Clear all items provided in 'output.allowOutside' configuration. Where files may be written, copied and cleaned outside of 'output.path'. 'true' allows anywhere, 'false' nowhere, and a list allows only inside those directories. When unset, assets plugins emit and 'output.copy' copies there are still written, and 'output.clean' removes them once stale, each with a warning (refused with 'experiments.futureDefaults').",
     "multiple": false,
     "simpleType": "boolean",
   },
@@ -14816,6 +15836,32 @@ Object {
     "multiple": false,
     "simpleType": "boolean",
   },
+  "output-environment-dom-append-remove": Object {
+    "configs": Array [
+      Object {
+        "description": "The environment supports \`ChildNode.remove()\` and \`ParentNode.append()\`.",
+        "multiple": false,
+        "path": "output.environment.domAppendRemove",
+        "type": "boolean",
+      },
+    ],
+    "description": "The environment supports \`ChildNode.remove()\` and \`ParentNode.append()\`.",
+    "multiple": false,
+    "simpleType": "boolean",
+  },
+  "output-environment-dom-iterable": Object {
+    "configs": Array [
+      Object {
+        "description": "The environment supports iterating \`HTMLCollection\` and \`NodeList\` with 'for of'.",
+        "multiple": false,
+        "path": "output.environment.domIterable",
+        "type": "boolean",
+      },
+    ],
+    "description": "The environment supports iterating \`HTMLCollection\` and \`NodeList\` with 'for of'.",
+    "multiple": false,
+    "simpleType": "boolean",
+  },
   "output-environment-dynamic-import": Object {
     "configs": Array [
       Object {
@@ -14995,6 +16041,19 @@ Object {
       },
     ],
     "description": "The environment supports \`node:\` prefix for Node.js core modules.",
+    "multiple": false,
+    "simpleType": "boolean",
+  },
+  "output-environment-object-assign": Object {
+    "configs": Array [
+      Object {
+        "description": "The environment supports \`Object.assign\`.",
+        "multiple": false,
+        "path": "output.environment.objectAssign",
+        "type": "boolean",
+      },
+    ],
+    "description": "The environment supports \`Object.assign\`.",
     "multiple": false,
     "simpleType": "boolean",
   },

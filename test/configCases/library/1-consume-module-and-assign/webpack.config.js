@@ -1,11 +1,11 @@
 "use strict";
 
-/** @import { Compiler, Compilation } from "../../../../" */
-
 const path = require("path");
 const webpack = require("../../../../");
 
-/** @type {(env: Env, options: TestOptions) => import("../../../../").Configuration[]} */
+/** @import { Configuration } from "../../../../" */
+
+/** @type {(env: Env, options: TestOptions) => Configuration[]} */
 module.exports = (env, { testPath }) => [
 	{
 		output: {

@@ -1,5 +1,5 @@
 /*
-	MIT License http://www.opensource.org/licenses/mit-license.php
+	MIT License https://www.opensource.org/licenses/mit-license.php
 	Author sheo13666q @sheo13666q
 */
 
@@ -57,6 +57,7 @@ const {
 	TreeEvents,
 	agreement,
 	agreementInvariant,
+	behaviorSweep,
 	collectFiles,
 	compress,
 	cutsAt,
@@ -104,7 +105,7 @@ const setup = () => installPackages(CACHE_NAME);
  * @property {{ startOffset: number, endOffset: number }=} sourceCodeLocation where it was written, when asked for
  */
 /** @typedef {{ parse: (html: string, options?: { sourceCodeLocationInfo: boolean, scriptingEnabled: boolean }) => Parse5Node }} Parse5 */
-/** @typedef {import("../lib/html/syntax-parser").HtmlPath} HtmlPath */
+/** @import { HtmlPath, HtmlParseOptions } from "../lib/html/syntax-parser.js" */
 
 // An app shell, whose weight is inline critical CSS and form markup: without
 // it no fixture carries a `<style>`, a `srcset` or a boolean attribute.
@@ -331,7 +332,7 @@ const DOCTYPE_DECLARATIONS = [
 	'<!DOCTYPE html SYSTEM "about:legacy-compat">',
 	'<!DOCTYPE html PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN">',
 	'<!DOCTYPE html PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN" "">',
-	'<!DOCTYPE html PUBLIC "-//W3C//DTD HTML 4.01//EN" "http://www.w3.org/TR/html4/strict.dtd">',
+	'<!DOCTYPE html PUBLIC "-//W3C//DTD HTML 4.01//EN" "https://www.w3.org/TR/html4/strict.dtd">',
 	'<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "">',
 	"<!DOCTYPE html PUBLIC 'HTML'>",
 	'<!DOCTYPE html SYSTEM "HTTP://WWW.IBM.COM/data/dtd/v11/ibmxhtml1-transitional.dtd">',
@@ -493,13 +494,15 @@ const fixtures = async () => {
 	]);
 	return out;
 };
-/** @typedef {import("../lib/html/syntax-printer").HtmlPrintOptions} HtmlPrintOptions */
+/** @import { HtmlPrintOptions, HtmlProcessOptions } from "../lib/html/syntax-printer.js" */
 
-/** @typedef {import("../lib/html/builtinEmbeddedRenderer").BuiltinEmbeddedRendererOptions} CssOptions */
+/** @import { BuiltinEmbeddedRendererOptions as CssOptions } from "../lib/html/builtinEmbeddedRenderer.js" */
+/** @import { Tool, TreeReader, Expected } from "./compare-tools-harness.js" */
+/** @import { Report } from "../test/helpers/syntaxInvariants/relations.js" */
 
 // Each entry builds its callable on demand, so the measuring worker loads only
 // the one tool it measures — anything else would land in that tool's peak RSS.
-/** @type {import("./compare-tools-harness").Tool[]} */
+/** @type {Tool[]} */
 const TOOLS = [
 	{
 		// `process` with no mode walks the whole document and prints nothing,
@@ -1111,20 +1114,15 @@ const webpackTree = (html, scripting = false) => {
 		}
 	};
 	// A walk hands its options to `parseHtml`, which reads `scripting`.
-	/** @type {import("../lib/html/syntax-parser").HtmlParseOptions} */
+	/** @type {HtmlParseOptions} */
 	const options = { scripting };
 	new SourceProcessor()
 		.use(visitors)
-		.process(
-			html,
-			/** @type {import("../lib/html/syntax-printer").HtmlProcessOptions} */ (
-				options
-			)
-		);
+		.process(html, /** @type {HtmlProcessOptions} */ (options));
 	return events;
 };
 
-/** @type {Map<string, import("./compare-tools-harness").TreeReader>} */
+/** @type {Map<string, TreeReader>} */
 const TREE_READERS = new Map([
 	["webpack", webpackTree],
 	[REFERENCE_PARSER, parse5Tree]
@@ -1183,7 +1181,7 @@ const wantedPreset = filterFrom("PRESET");
  * @param {HtmlPrintOptions} options the preset's printer options
  * @param {CssOptions} cssOptions the preset's CSS options
  * @param {boolean=} respell whether to ask the respellings, which the sweep asks under its first preset alone
- * @returns {import("../test/helpers/syntaxInvariants/relations").Report[]} what moved, and the smallest repro found for each
+ * @returns {Report[]} what moved, and the smallest repro found for each
  */
 const sweepDocument = (minify, html, options, cssOptions, respell = true) => {
 	const { printed, reports } = wantedRelation("idempotence")
@@ -1259,15 +1257,80 @@ const invariantFixtures = () => {
 };
 
 const TEMPLATE_DELIMITER_REFERENCES =
-	"a template delimiter (`<?`, `<%`) the source spells with character references stays one, as a template engine that reads the page next would run it; spelled literally it is the engine's and stays live";
+	"a template delimiter (`<?`, `<%`, `{{`) the source spells with character references stays one, as a template engine that reads the page next would run it; spelled literally it is the engine's and stays live";
+
+const TEMPLATE_DELIMITER_QUOTES =
+	"a value holding a template delimiter (`{{`, `<%`) keeps its quotes, so a template engine reading the page next sees the value whole; one the source wrote unquoted is written as the source wrote it";
 
 /**
  * What the sweep reports that the printer owes nothing for. Each entry states
  * the reason, since a divergence with no reason beside it is one nobody can
  * tell from a defect later.
- * @type {readonly import("./compare-tools-harness").Expected[]}
+ * @type {readonly Expected[]}
  */
 const EXPECTED = [
+	{
+		relation: "respelling unquote",
+		contains: '<img alt={{name}} src="/u/{{id}}">',
+		source: "test/configCases/asset-modules/keep-asset-source-text/text.html",
+		why: TEMPLATE_DELIMITER_QUOTES
+	},
+	{
+		relation: "respelling references",
+		contains: '<img alt=&#123;{name}} src="/u/{{id}}">',
+		source: "test/configCases/asset-modules/keep-asset-source-text/text.html",
+		why: TEMPLATE_DELIMITER_REFERENCES
+	},
+	{
+		relation: "respelling unquote",
+		contains: "<img src={{image}} alt=image>",
+		source: "test/configCases/html/parser-template/page.html",
+		why: TEMPLATE_DELIMITER_QUOTES
+	},
+	{
+		relation: "respelling references",
+		contains: "<img src=&#123;{image}} alt=image>",
+		source: "test/configCases/html/parser-template/page.html",
+		why: TEMPLATE_DELIMITER_REFERENCES
+	},
+	{
+		relation: "respelling quote-double",
+		contains: "{{live}} &#123;{literal}}",
+		source: "test/configCases/html/page-text-stays-text/frame.html",
+		why: TEMPLATE_DELIMITER_REFERENCES
+	},
+	{
+		relation: "respelling quote-single",
+		contains: "{{live}} &#123;{literal}}",
+		source: "test/configCases/html/page-text-stays-text/frame.html",
+		why: TEMPLATE_DELIMITER_REFERENCES
+	},
+	{
+		relation: "respelling references",
+		contains: "{{live}} &#123;{literal}}",
+		source: "test/configCases/html/page-text-stays-text/frame.html",
+		why: TEMPLATE_DELIMITER_REFERENCES
+	},
+	{
+		relation: "respelling quote-double",
+		contains: "&#123;{ b }}</p>",
+		source:
+			"test/configCases/html/minify-html/parser-foreign-style-and-escaped-template-text/page.html",
+		why: TEMPLATE_DELIMITER_REFERENCES
+	},
+	{
+		relation: "respelling quote-single",
+		contains: "&#123;{ b }}</p>",
+		source:
+			"test/configCases/html/minify-html/parser-foreign-style-and-escaped-template-text/page.html",
+		why: TEMPLATE_DELIMITER_REFERENCES
+	},
+	{
+		relation: "behavior",
+		contains: "px ",
+		source: "test/configCases/html/page-encoding/utf-16.html",
+		why: "the sweep reads every file as UTF-8, so a UTF-16 page arrives as its bytes misread, NUL characters among them; what a browser makes of those stray bytes is no print of the page a build decodes first"
+	},
 	{
 		relation: "respelling references",
 		contains: "<link href=\"&lt;?php echo 'http://foo/' ?>\">",
@@ -1330,9 +1393,9 @@ const EXPECTED = [
  * Nothing is installed and nothing is compared to, so this is the cheap half of
  * the script and the one a check can be gated on.
  * @param {(text: string) => void} write receives the report
- * @returns {number} how many distinct findings it named
+ * @returns {Promise<number>} how many distinct findings it named
  */
-const invariants = (write) => {
+const invariants = async (write) => {
 	const built = invariantFixtures();
 	// Filtered the same way the corpus is: a run narrowed to one fixture is not
 	// short of the ones it was never going to read, and the gate answers for the
@@ -1455,17 +1518,29 @@ const invariants = (write) => {
 		}
 		log(`… and ${cut} of them cut short inside a construct …`);
 	}
+	// Under the first preset asked only: a browser rendering each source is the
+	// costliest relation, and what a print draws is asked the same way by each.
+	if (wantedRelation("behavior") && presets.length > 0) {
+		const [preset, options] = presets[0];
+		await behaviorSweep({
+			lang: "html",
+			corpus,
+			print: printerFor(options),
+			preset,
+			groups
+		});
+	}
 	return groups.write(write);
 };
 
 /**
  * The sweep as a section of the comparison's own report, so a run that asks
  * what the output costs is told what it owes as well.
- * @returns {number} how many distinct findings it named
+ * @returns {Promise<number>} how many distinct findings it named
  */
-const reportInvariants = () => {
+const reportInvariants = async () => {
 	process.stdout.write("\ninvariants — what the printer owes its own output\n");
-	const found = invariants((text) => process.stdout.write(text));
+	const found = await invariants((text) => process.stdout.write(text));
 	process.stdout.write(missingReport(_missingFixtures));
 	process.stdout.write(`\n${found} finding${found === 1 ? "" : "s"}\n`);
 	return found;
@@ -1474,12 +1549,14 @@ const reportInvariants = () => {
 const main = async () => {
 	// Before the install: the relations are webpack's own, so they answer in
 	// seconds whether or not there is anything to compare against yet.
-	reportInvariants();
+	await reportInvariants();
 	await setup();
 	const parse5 = /** @type {Parse5} */ (load("parse5"));
-	for (const [label, html] of (await fixtures()).filter(([name]) =>
-		wantedFixture(name)
-	)) {
+	for (const [label, html] of await fixtures()) {
+		if (!wantedFixture(label)) {
+			continue;
+		}
+
 		const before = fingerprint(parse5, html);
 		const agrees = agreement(REFERENCE_PARSER, TREE_READERS, html);
 		const input = await compress(Buffer.from(html));
@@ -1488,7 +1565,9 @@ const main = async () => {
 				input.brotli
 			)} brotli, ${kb(input.zstd)} zstd), ${before.elements.size} tags\n`
 		);
-		for (const stage of STAGES.filter(wantedStage)) {
+		for (const stage of STAGES) {
+			if (!wantedStage(stage)) continue;
+
 			const tools = TOOLS.filter(
 				(tool) => tool.stage === stage && wantedTool(tool.name)
 			);
@@ -1572,7 +1651,7 @@ const main = async () => {
  */
 const reportInvariantsOnly = async () => {
 	process.exitCode = sweepExitCode(
-		reportInvariants(),
+		await reportInvariants(),
 		_missingFixtures,
 		process.argv
 	);

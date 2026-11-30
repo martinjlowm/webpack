@@ -1,5 +1,5 @@
 /*
-	MIT License http://www.opensource.org/licenses/mit-license.php
+	MIT License https://www.opensource.org/licenses/mit-license.php
 	Author Tobias Koppers @sokra
 */
 
@@ -59,6 +59,11 @@ const ROOT_PATH = path.resolve(root);
 
 // Where the hand-written option types that are not a plugin's own live.
 const DECLARATIONS_DIRECTORY = path.resolve(root, declarations);
+
+// A class's name qualified by its `lib/` directory (`css` + `Tokenizer` is
+// `CssTokenizer`), the one `findName` tries first when the bare name clashes.
+/** @type {WeakMap<string[], string>} */
+const directoryQualifiedNames = new WeakMap();
 
 /** @type {Map<string, string> | undefined} */
 let declaring;
@@ -747,6 +752,29 @@ const isInternalTypeParameter = (checker, type) => {
 };
 
 /**
+ * A type parameter's constraint. `getConstraint` gives the base one, none for
+ * `R extends C` where `C` has none, so `C` is then taken as declared; else its
+ * constraint is kept, instantiated where the declaration is used as another.
+ * @param {ts.TypeChecker} checker the type checker
+ * @param {ts.Type} type a type parameter
+ * @returns {ts.Type | undefined} its constraint
+ */
+const declaredConstraint = (checker, type) => {
+	const constraint = type.getConstraint();
+	if (constraint) return constraint;
+	const decl = getDeclaration(type.symbol);
+	const node =
+		decl && ts.isTypeParameterDeclaration(decl)
+			? ts.getEffectiveConstraintOfTypeParameter(decl)
+			: undefined;
+	if (node) {
+		const declared = checker.getTypeFromTypeNode(node);
+		if (declared.getFlags() & ts.TypeFlags.TypeParameter) return declared;
+	}
+	return undefined;
+};
+
+/**
  * A dropped type parameter is written as its constraint, widened from
  * literals, so `T extends "a" | "b"` reads `string`.
  * @param {ts.TypeChecker} checker the type checker
@@ -1123,7 +1151,24 @@ const collectTypes = ({ program, checker, options }) => {
 		if (!name1 && !name2) {
 			result.unshift(AnonymousType);
 		}
-		return [...new Set(result.filter((x) => x !== undefined))];
+		const symbolName = [...new Set(result.filter((x) => x !== undefined))];
+		if (
+			name1 &&
+			valueDeclaration &&
+			valueDeclaration.kind === ts.SyntaxKind.ClassDeclaration
+		) {
+			const parts = path
+				.relative(ROOT_PATH, valueDeclaration.getSourceFile().fileName)
+				.split(path.sep);
+			if (parts.length > 2 && parts[0] === "lib") {
+				const directory = parts[parts.length - 2]
+					.split(/[^A-Za-z0-9]+/)
+					.map((word) => `${word.charAt(0).toUpperCase()}${word.slice(1)}`)
+					.join("");
+				directoryQualifiedNames.set(symbolName, `${directory}${name1}`);
+			}
+		}
+		return symbolName;
 	};
 
 	// WHY: a schema property written as a bare `$ref` says what its target says,
@@ -1190,11 +1235,16 @@ const collectTypes = ({ program, checker, options }) => {
 				.trim();
 
 		const block = declaringJsDoc(symbol);
-		const commentText = block
-			? normalizeText([
-					{ kind: "text", text: ts.getTextOfJSDocComment(block.comment) || "" }
-				])
-			: normalizeText(symbol.getDocumentationComment(checker));
+		const commentText = normalizeText(
+			block
+				? [
+						{
+							kind: "text",
+							text: ts.getTextOfJSDocComment(block.comment) || ""
+						}
+					]
+				: symbol.getDocumentationComment(checker)
+		);
 		const jsDocTags = block
 			? (block.tags || []).map((tag) => ({
 					name: tag.tagName.text,
@@ -1496,12 +1546,18 @@ const collectTypes = ({ program, checker, options }) => {
 			return {
 				type: "typeParameter",
 				name: type.symbol.name,
-				constraint: type.getConstraint(),
+				constraint: declaredConstraint(checker, type),
 				defaultValue: type.getDefault()
 			};
 		}
 
-		const typeNode = /** @type {TypeWithTypeNode} */ (type)._typeNode;
+		// WHY: `any` is one type shared by every place that resolves to it, so the
+		// node stamped on it last is some other place's, such as a generic
+		// `Head<T>` that came out `any`, and would print there in its stead.
+		const typeNode =
+			type.getFlags() & ts.TypeFlags.Any
+				? undefined
+				: /** @type {TypeWithTypeNode} */ (type)._typeNode;
 		if (type.aliasSymbol) {
 			const fullEscapedName = getFullEscapedName(type.aliasSymbol);
 			if (fullEscapedName.includes("NodeJS.")) {
@@ -2008,15 +2064,11 @@ const collectTypes = ({ program, checker, options }) => {
 					typeUsedInUnion.add(inner);
 					captureType(type, inner);
 				}
-				if (parsed.typeParameters) {
-					for (const prop of parsed.typeParameters) captureType(type, prop);
-				}
+				for (const prop of parsed.typeParameters || []) captureType(type, prop);
 				break;
 			case "intersection":
 				for (const inner of parsed.types) captureType(type, inner);
-				if (parsed.typeParameters) {
-					for (const prop of parsed.typeParameters) captureType(type, prop);
-				}
+				for (const prop of parsed.typeParameters || []) captureType(type, prop);
 				break;
 			case "index":
 				captureType(type, parsed.objectType);
@@ -2068,9 +2120,7 @@ const collectTypes = ({ program, checker, options }) => {
 				}
 				if (parsed.numberIndex) captureType(type, parsed.numberIndex);
 				if (parsed.stringIndex) captureType(type, parsed.stringIndex);
-				if (parsed.typeParameters) {
-					for (const prop of parsed.typeParameters) captureType(type, prop);
-				}
+				for (const prop of parsed.typeParameters || []) captureType(type, prop);
 				break;
 		}
 	}
@@ -2367,10 +2417,10 @@ const convertInterfacesToNamespaces = ({
 			if (typeUsedAsReturnValue.has(type)) continue;
 			// heuristic: only referenced from other namespaces
 			if (
-				!Array.from(
+				Array.from(
 					typeReferencedBy.get(type) || [],
 					(t) => /** @type {MergedType} */ (parsedCollectedTypes.get(t))
-				).every((p) => p.type === "namespace")
+				).some((p) => p.type !== "namespace")
 			) {
 				continue;
 			}
@@ -2508,15 +2558,21 @@ const nameTypes = ({ options, parsedCollectedTypes, exposedType }) => {
 	 * @returns {string} the chosen name
 	 */
 	const findName = (symbolName, requeueOnConflict = false) => {
+		const qualified = directoryQualifiedNames.get(symbolName);
 		const key = symbolName.join(" ");
 		for (const wishedName of Object.keys(nameMapping)) {
 			if (nameMapping[wishedName].test(key)) {
 				symbolName = [wishedName, ...symbolName];
 			}
 		}
-		let name;
+		/** @type {string[]} */
+		const candidates = [];
 		for (let i = 1; i <= symbolName.length; i++) {
-			name = joinIdentifier(symbolName.slice(0, i));
+			candidates.push(joinIdentifier(symbolName.slice(0, i)));
+		}
+		if (qualified !== undefined) candidates.splice(1, 0, qualified);
+		let name;
+		for (name of candidates) {
 			if (!usedNames.has(name)) {
 				usedNames.add(name);
 				return name;
@@ -2659,9 +2715,7 @@ const generateDeclarations = ({
 					.join(", ")}>`
 			: "";
 		const innerTypeArgs = new Set(typeArgs);
-		if (sig.typeParameters) {
-			for (const t of sig.typeParameters) innerTypeArgs.add(t);
-		}
+		for (const t of sig.typeParameters || []) innerTypeArgs.add(t);
 		let canBeOptional = true;
 		const args = `(${
 			sig.thisType
@@ -2721,16 +2775,15 @@ const generateDeclarations = ({
 	 */
 	const getInterfaceItems = (type, parsed, typeArgs) => {
 		/** @type {string[]} */
-		const items = [];
-		for (const construct of parsed.constructors) {
-			items.push(
+		const items = Array.from(
+			parsed.constructors,
+			(construct) =>
 				`${construct.documentation}${sigToString(
 					construct,
 					typeArgs,
 					parsed.type === "interface" ? "constructor" : "class-constructor"
 				)}`
-			);
-		}
+		);
 		if (parsed.type === "interface") {
 			for (const call of parsed.calls) {
 				items.push(`${call.documentation}${sigToString(call, typeArgs)}`);
@@ -2953,7 +3006,7 @@ const generateDeclarations = ({
 							getCode(t, typeArgs)
 						)}>`;
 					}
-					return `${variable}`;
+					return variable;
 				}
 				return code(typeArgs);
 			}
@@ -3137,7 +3190,7 @@ const generateDeclarations = ({
 									: ""
 							} = (${checkType} extends ${extendsType} ? ${trueType} : ${falseType});`
 					);
-					return `${variable}`;
+					return variable;
 				}
 
 				return `(${checkType} extends ${extendsType} ? ${trueType} : ${falseType})`;
@@ -3188,7 +3241,7 @@ const generateDeclarations = ({
 							getCode(t, typeArgs)
 						)}>`;
 					}
-					return `${name}`;
+					return name;
 				}
 				if (isSimpleFunction(parsed)) {
 					return `(${sigToString(parsed.calls[0], typeArgs, "arrow")})`;
@@ -3236,7 +3289,7 @@ const generateDeclarations = ({
 						getCode(t, typeArgs)
 					)}>`;
 				}
-				return `${variable}`;
+				return String(variable);
 			}
 			case "namespace": {
 				/**

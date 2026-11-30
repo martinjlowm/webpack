@@ -4,7 +4,9 @@ const fs = require("fs");
 const path = require("path");
 const webpack = require("../../../../");
 
-/** @type {import("../../../../").WebpackPluginInstance} */
+/** @import { WebpackPluginInstance, Configuration } from "../../../../" */
+
+/** @type {WebpackPluginInstance} */
 const copyTest = {
 	apply(compiler) {
 		compiler.hooks.compilation.tap("Test", (compilation) => {
@@ -28,7 +30,7 @@ const copyTest = {
 
 /** @typedef {boolean | string[] | ((asset: { filename: string }) => string[] | false)} Integrity */
 
-/** @type {(name: string, integrity: Integrity) => import("../../../../").Configuration} */
+/** @type {(name: string, integrity: Integrity) => Configuration} */
 const config = (name, integrity) => ({
 	name,
 	target: "web",
@@ -45,7 +47,7 @@ const config = (name, integrity) => ({
 	plugins: [copyTest]
 });
 
-/** @type {import("../../../../").Configuration[]} */
+/** @type {Configuration[]} */
 module.exports = [
 	config("bool", true),
 	config("array", ["sha256", "sha512"]),
@@ -55,6 +57,16 @@ module.exports = [
 	// A separate runtime chunk means the entry script gets a cloned sibling
 	// `<script>` — exercises integrity on cloned tags, not just the entry tag.
 	{ ...config("split", true), optimization: { runtimeChunk: "single" } },
+	// A query in the filename leaves the file's type to the path before it.
+	{
+		...config("query", true),
+		output: {
+			filename: "[name].js?v=[contenthash]",
+			htmlFilename: "query.html",
+			crossOriginLoading: "anonymous",
+			html: { integrity: true }
+		}
+	},
 	// An authored `.html` entry whose native `<script>` already carries `integrity` —
 	// the author value must be replaced by the per-chunk one, not left beside it. One
 	// runtime chunk clones that tag, so rewritten and cloned are both exercised.

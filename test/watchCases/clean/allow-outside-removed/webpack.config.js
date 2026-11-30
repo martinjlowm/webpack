@@ -5,16 +5,18 @@ const path = require("path");
 const rimraf = require("rimraf");
 const currentWatchStep = require("../../../helpers/currentWatchStep");
 
+/** @import { Configuration, Compiler } from "../../../../" */
+
 const PLUGIN_NAME = "AllowOutsideCleanPlugin";
 
-/** @type {import("../../../../").Configuration} */
+/** @type {Configuration} */
 module.exports = {
 	output: {
 		clean: { keep: /kept\.txt$/ }
 	},
 	plugins: [
 		/**
-		 * @param {import("../../../../").Compiler} compiler compiler
+		 * @param {Compiler} compiler compiler
 		 */
 		(compiler) => {
 			/** @type {string} */
@@ -49,14 +51,14 @@ module.exports = {
 			});
 			compiler.hooks.afterEmit.tap(PLUGIN_NAME, (compilation) => {
 				const step = Number(currentWatchStep.step);
-				const files = fs.readdirSync(outside).sort().join();
+				const files = fs.readdirSync(outside).sort().join(",");
 				const expected = [
 					"foreign.txt",
 					...(wroteKept ? ["kept.txt"] : []),
 					`step.${step}.txt`
 				]
 					.sort()
-					.join();
+					.join(",");
 				if (files !== expected) {
 					compilation.errors.push(
 						new compiler.webpack.WebpackError(

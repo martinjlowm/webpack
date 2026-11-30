@@ -1,5 +1,5 @@
 /*
-	MIT License http://www.opensource.org/licenses/mit-license.php
+	MIT License https://www.opensource.org/licenses/mit-license.php
 	Author Alexander Akait @alexander-akait
 */
 
@@ -90,12 +90,11 @@ if (!name) {
 	);
 }
 
-run(name, tscArgs).then(
-	(code) => {
+run(name, tscArgs)
+	.then((code) => {
 		process.exitCode = code;
-	},
-	(err) => {
+	})
+	.catch((err) => {
 		console.error(err);
 		process.exitCode = 1;
-	}
-);
+	});

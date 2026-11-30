@@ -1,8 +1,10 @@
 "use strict";
 
-const createLazyBarrelTest = require("../_helpers/createLazyBarrelTest");
+const createLazyMakeTest = require("../_helpers/createLazyMakeTest");
 
-/** @type {(concatenateModules: boolean) => import("../../../../").Configuration} */
+/** @import { Configuration } from "../../../../" */
+
+/** @type {(concatenateModules: boolean) => Configuration} */
 const config = (concatenateModules) => ({
 	mode: "production",
 	optimization: {
@@ -34,5 +36,5 @@ const config = (concatenateModules) => ({
 	]
 });
 
-/** @type {import("../../../../").Configuration[]} */
-module.exports = createLazyBarrelTest([], [config(true), config(false)]);
+/** @type {Configuration[]} */
+module.exports = createLazyMakeTest([], [config(true), config(false)]);

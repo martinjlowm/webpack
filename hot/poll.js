@@ -1,11 +1,10 @@
 /*
-	MIT License http://www.opensource.org/licenses/mit-license.php
+	MIT License https://www.opensource.org/licenses/mit-license.php
 	Author Tobias Koppers @sokra
 */
 /* globals __resourceQuery */
 if (module.hot) {
-	// eslint-disable-next-line no-implicit-coercion
-	var hotPollInterval = +__resourceQuery.slice(1) || 10 * 60 * 1000;
+	var hotPollInterval = Number(__resourceQuery.slice(1)) || 10 * 60 * 1000;
 	var log = require("./log");
 
 	/**

@@ -5,8 +5,7 @@ const webpack = require("../../../../");
 const DelegatedModule = require("../../../../lib/dll/DelegatedModule");
 const currentWatchStep = require("../../../helpers/currentWatchStep");
 
-/** @typedef {import("../../../../").Compilation} Compilation */
-/** @typedef {import("../../../../").Compiler} Compiler */
+/** @import { Compiler, Compilation, Configuration } from "../../../../" */
 
 const PLUGIN_NAME = "RestoredDelegatedModuleTest";
 
@@ -77,7 +76,7 @@ const restoreDelegatedModule = (compilation) => {
 	);
 };
 
-/** @type {import("../../../../").Configuration} */
+/** @type {Configuration} */
 module.exports = {
 	mode: "production",
 	cache: { type: "filesystem" },

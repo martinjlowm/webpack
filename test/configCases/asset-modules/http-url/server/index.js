@@ -3,8 +3,6 @@ const fs = require("fs");
 const path = require("path");
 const zlib = require("zlib");
 
-/** @import { Compiler } from "../../../../../" */
-
 /**
  * @returns {import("http").Server} server instance
  */
@@ -27,6 +25,28 @@ function createServer() {
 			res.end();
 			return;
 		}
+		// redirect whose userinfo repeats the request host, to exercise the
+		// allowedUris check after a redirect
+		if (query === "redirect-userinfo") {
+			const { localPort } = /** @type {import("net").Socket} */ (req.socket);
+			res.statusCode = 301;
+			res.setHeader(
+				"Location",
+				`http://${req.headers.host}@127.0.0.1:${localPort}/resolve.js`
+			);
+			res.end();
+			return;
+		}
+		// basic auth from the URL's userinfo, to check credentials still reach the server
+		if (
+			query === "auth" &&
+			req.headers.authorization !==
+				`Basic ${Buffer.from("user:tok").toString("base64")}`
+		) {
+			res.statusCode = 401;
+			res.end();
+			return;
+		}
 		// a truncated body under a compressed content-encoding, to exercise the
 		// decompression error path
 		const invalidEncoding = /^invalid-(gzip|br|deflate)$/.exec(query);
@@ -43,6 +63,12 @@ function createServer() {
 			return;
 		}
 		const pathname = "." + url.replace(/\?.*$/, "");
+		// serve only this directory: a `../` in the request would read any file
+		if (!path.resolve(__dirname, pathname).startsWith(__dirname + path.sep)) {
+			res.statusCode = 403;
+			res.end();
+			return;
+		}
 		if (url.endsWith("?no-cache")) {
 			res.setHeader("Cache-Control", "no-cache, max-age=60");
 		} else if (url.endsWith("?no-store")) {
@@ -107,54 +133,76 @@ function createServer() {
 	return server;
 }
 
-class ServerPlugin {
-	/**
-	 * @param {number} port
-	 */
-	constructor(port) {
-		this.port = port;
-		this.refs = 0;
-		this.server = undefined;
+// Ports of the cases this server answers for: `http-url`, `http-url-global-regexp`
+// and `http-url-userinfo`, whose lockfiles name them.
+const PORTS = [9990, 9991, 9992];
+
+/** @type {import("http").Server[]} */
+const servers = [];
+let stopped = false;
+// how often a port another Jest run holds is tried again
+const RETRY_INTERVAL = 100;
+
+/**
+ * Serves one port, or takes it over once another Jest run on this machine frees it.
+ * @param {number} port the port
+ * @returns {Promise<void>} resolves once the port is served, by this run or the other
+ */
+const serve = (port) =>
+	new Promise((resolve, reject) => {
+		const server = createServer();
+		servers.push(server);
+		/**
+		 * @param {NodeJS.ErrnoException} error listen error
+		 * @returns {void}
+		 */
+		const onError = (error) => {
+			server.removeListener("listening", onListening);
+			if (error.code !== "EADDRINUSE") return reject(error);
+			// the other run answers alike until it exits, so setup goes on meanwhile
+			resolve();
+			setTimeout(listen, RETRY_INTERVAL).unref();
+		};
+		/**
+		 * Listens on the port, unless the run has ended.
+		 * @returns {void}
+		 */
+		const listen = () => {
+			if (stopped) return;
+			server.once("error", onError);
+			server.once("listening", onListening);
+			server.listen(port);
+		};
+		/**
+		 * Settles setup once this run serves the port.
+		 * @returns {void}
+		 */
+		const onListening = () => {
+			server.removeListener("error", onError);
+			resolve();
+		};
+		listen();
+	});
+
+/**
+ * Starts one server per port in Jest's global setup. Each config suite runs in
+ * its own worker, so a server per worker would make them share the port: one
+ * then waits for the other to free it, or loses connections the kernel queued
+ * on the other's socket when that one closes.
+ * @returns {Promise<void>} resolves once every port is served
+ */
+const start = () => Promise.all(PORTS.map(serve)).then(() => {});
+
+/**
+ * Closes the servers again, once every test file has run. Not awaited: the
+ * servers are unref'd, and a keep-alive connection would delay the callback.
+ * @returns {void}
+ */
+const stop = () => {
+	stopped = true;
+	for (const server of servers.splice(0)) {
+		if (server.listening) server.close();
 	}
+};
 
-	/**
-	 * @param {Compiler} compiler compiler
-	 */
-	apply(compiler) {
-		compiler.hooks.beforeRun.tapPromise(
-			"ServerPlugin",
-			async () => {
-				this.refs++;
-				if (!this.server) {
-					this.server = createServer();
-					await new Promise(
-						/**
-						 * @param {(value: void) => void} resolve resolve
-						 * @param {(reason?: Error) => void} _reject reject
-						 */
-						(resolve, _reject) => {
-							/** @type {import("http").Server} */
-							(this.server).listen(
-								this.port,
-								() => {
-									resolve();
-								}
-							);
-					});
-				}
-			}
-		);
-
-		compiler.hooks.done.tapAsync("ServerPlugin", (stats, callback) => {
-			const s = this.server;
-			if (s && --this.refs === 0) {
-				this.server = undefined;
-				s.close(callback);
-			} else {
-				callback();
-			}
-		});
-	}
-}
-
-module.exports = ServerPlugin;
+module.exports = { start, stop };

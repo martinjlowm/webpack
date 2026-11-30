@@ -1,9 +1,12 @@
 "use strict";
 
-const TerserPlugin = require("minimizer-webpack-plugin");
+const MinimizerPlugin = require("minimizer-webpack-plugin");
 const webpack = require("../../../../");
+const jsMinify = require("../../../../lib/javascript/jsMinify");
 
-/** @type {import("../../../../").Configuration} */
+/** @import { Configuration } from "../../../../" */
+
+/** @type {Configuration} */
 module.exports = {
 	node: {
 		__dirname: false,
@@ -17,7 +20,7 @@ module.exports = {
 		filename: "[name].js"
 	},
 	optimization: {
-		minimizer: [new TerserPlugin()]
+		minimizer: [new MinimizerPlugin({ minify: jsMinify })]
 	},
 	plugins: [
 		new webpack.SourceMapDevToolPlugin({

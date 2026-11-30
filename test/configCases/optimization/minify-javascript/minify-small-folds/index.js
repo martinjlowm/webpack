@@ -230,6 +230,7 @@ it("should drop a default of `undefined` in a pattern, but a parameter's own", (
 		undefined,
 		0
 	]);
+	expect(patternDefaults([1], { given: 5 })[5]).toBe(5);
 });
 
 it("should read a hole of an array literal at a known index as `void 0`", () => {
@@ -287,7 +288,7 @@ it("should print a `do` loop forever as `for(;;)` with its body unbraced", () =>
 	var thrown = [];
 	expect(loops(3, thrown)).toBe(7);
 	expect(thrown).toEqual([4, 5, 6]);
-	expect(typeof neverCalled).toBe("function");
+	expect(neverCalled.length).toBe(0);
 });
 
 it("should print a folded `switch` bare in a block keeping its braces", () => {

@@ -3,9 +3,12 @@
 const MinimizerPlugin = require("minimizer-webpack-plugin");
 const cssMinify = require("../../../../lib/css/cssMinify");
 const htmlMinify = require("../../../../lib/html/htmlMinify");
+const jsMinify = require("../../../../lib/javascript/jsMinify");
 const svgMinify = require("../../../helpers/svgMinify");
 
-/** @type {import("../../../../").Configuration} */
+/** @import { Configuration } from "../../../../" */
+
+/** @type {Configuration} */
 module.exports = {
 	target: "web",
 	mode: "production",
@@ -22,7 +25,7 @@ module.exports = {
 						extractComments: false,
 						test: /\.(?:[cm]?js|css|html|json|svg)(\?.*)?$/i,
 						minify: [
-							MinimizerPlugin.terserMinify,
+							jsMinify,
 							cssMinify,
 							htmlMinify,
 							MinimizerPlugin.jsonMinify,

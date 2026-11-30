@@ -2,7 +2,9 @@
 
 const webpack = require("../../../../");
 
-/** @type {import("../../../../").Configuration} */
+/** @import { Configuration } from "../../../../" */
+
+/** @type {Configuration} */
 module.exports = {
 	output: {
 		libraryTarget: "amd"
@@ -14,7 +16,7 @@ module.exports = {
 	plugins: [
 		new webpack.BannerPlugin({
 			raw: true,
-			banner: "function define(fn) { fn(); }\n"
+			banner: "function define(deps, fn) { fn(); }\n"
 		})
 	]
 };

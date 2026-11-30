@@ -11,10 +11,12 @@ module.exports = {
 		);
 		expect(code).not.toContain('"circle"');
 		expect(code).toContain('if(!flag)log.push("else")');
-		expect(code).toContain('found:{log.push("one");break found}');
+		// A `break` ending a case of the `switch`'s own label leaves it alike.
+		expect(code).not.toContain("found:");
+		expect(code).toContain('function(log){log.push("one");return log}');
 		expect(code).not.toContain('"two"');
-		expect(code).toContain('if(1===at())log.push("at");else log.push("one")');
+		expect(code).toContain('1===at()?log.push("at"):log.push("one")');
 		expect(code).toContain("if(flag)break");
-		expect(code).toContain("log.push(typeof held);var held;");
+		expect(code).toContain('function(log){return log.push("undefined"),log}');
 	}
 };

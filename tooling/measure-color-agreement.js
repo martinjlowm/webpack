@@ -1,5 +1,5 @@
 /*
-	MIT License http://www.opensource.org/licenses/mit-license.php
+	MIT License https://www.opensource.org/licenses/mit-license.php
 	Author sheo13666q @sheo13666q
 */
 
@@ -39,6 +39,8 @@ const {
 	getColorSpaceModel
 } = require("../lib/css/data");
 const launchBrowser = require("../test/helpers/launchBrowser");
+
+/** @import { Page, Browser } from "playwright-core" */
 
 /**
  * @param {string} name the flag
@@ -86,7 +88,7 @@ const decode = (c) => {
 
 /**
  * Ask the browser for its own conversion of each color into sRGB.
- * @param {import("playwright-core").Page} page the page to read from
+ * @param {Page} page the page to read from
  * @param {string[]} colors the colors as written
  * @returns {Promise<(number[] | null)[]>} each color's sRGB components, or null where it read none
  */
@@ -194,7 +196,7 @@ const polarSample = (space, random) => {
  * disagreement does is scale every value by about one factor; what a different
  * transfer does is bend the bottom of the range away from the top, so the spread
  * of the ratio is what names them.
- * @param {import("playwright-core").Page} page the page to read from
+ * @param {Page} page the page to read from
  * @param {string[]} spaces the spaces to sweep
  * @returns {Promise<string[]>} the spaces whose transfer the engine reads differently
  */
@@ -227,7 +229,7 @@ const readTransfers = async (page, spaces) => {
 		for (const [at, text] of read.entries()) {
 			const parsed = /^color\(xyz-d65 ([^)]+)\)$/.exec(text);
 			if (parsed === null) continue;
-			const theirs = Number(parsed[1].split(/\s+/)[1]);
+			const theirs = Number(parsed[1].split(/\s+/, 2)[1]);
 			const mine = transfer(ramp[at]);
 			if (mine > 0 && theirs > 0) ratios.push(theirs / mine);
 		}
@@ -247,7 +249,7 @@ const readTransfers = async (page, spaces) => {
 	return out.sort();
 };
 
-/** @type {import("playwright-core").Browser | undefined} the run's browser */
+/** @type {Browser | undefined} the run's browser */
 let browser;
 
 const main = async () => {
@@ -368,7 +370,9 @@ const main = async () => {
 		`\nspaces read through another transfer: measured ${
 			suspect.sort().join(", ") || "none"
 		}; stated ${stated.join(", ") || "none"}${
-			suspect.join() === stated.join() ? "" : "   <- the generator disagrees"
+			suspect.join(",") === stated.join(",")
+				? ""
+				: "   <- the generator disagrees"
 		}`
 	);
 };

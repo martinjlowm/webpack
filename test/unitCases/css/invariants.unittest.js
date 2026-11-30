@@ -1,5 +1,7 @@
 "use strict";
 
+const fs = require("fs");
+const path = require("path");
 const { SourceProcessor, parser } = require("../../../lib/css/syntax");
 const {
 	buildSkipSet,
@@ -33,14 +35,19 @@ const {
 	serializeRules,
 	serializeStylesheet
 } = require("../../helpers/serializeCssTree");
-const { invariantFindings } = require("../../helpers/syntaxInvariants");
+const {
+	invariantFindings,
+	unexplainedScaling
+} = require("../../helpers/syntaxInvariants");
+const { renderBehavior } = require("../../helpers/syntaxInvariants/behavior");
 const { purityRelation } = require("../../helpers/syntaxInvariants/relations");
 const syntax = require("../../helpers/syntaxInvariants/css");
 
-/** @typedef {import("../../../lib/css/syntax-parser").MutableToken} MutableToken */
+/** @typedef {import("../../../lib/css/syntax-tokenizer").MutableToken} MutableToken */
 /** @typedef {import("../../../lib/css/syntax-parser").CssParseOptions} CssParseOptions */
 /** @typedef {import("../../helpers/fixture").ParseEntry} ParseEntry */
 /** @typedef {import("../../helpers/fixture").Printers} Printers */
+/** @typedef {import("../../helpers/syntaxInvariants/relations").Report} Report */
 
 /**
  * @param {string} kind the token kind, or the severity of a parse error
@@ -196,8 +203,7 @@ const ENTRIES = {
 		roots: asRoots
 	}),
 	parseABlocksContents: parseEntry({
-		parse: (source, pos, options) =>
-			parseABlocksContents(source, pos, options),
+		parse: (source, pos, options) => parseABlocksContents(source, pos, options),
 		serialize: ({ decls, rules }, source) => {
 			// Declarations first: reading the rules parses their blocks again.
 			const declarations = decls.map(serializeDeclaration);
@@ -264,8 +270,37 @@ const PRINTERS = {
 // held to the parser's and printer's own relations; a new fixture needs no code.
 describe("CSS syntax — invariants", () => {
 	const all = fixtures("css");
-	for (const { name, dir, source, options, parses, expected } of all) {
+	// Launched by the first marked set only, so a run marking none opens none.
+	const renders = renderBehavior("css");
+
+	afterAll(() => renders.close());
+
+	for (const {
+		name,
+		dir,
+		source,
+		options,
+		behavior,
+		parses,
+		expected
+	} of all) {
 		describe(name, () => {
+			const fixedFile = path.join(dir, "fixed.css");
+			if (fs.existsSync(fixedFile)) {
+				it("minifies the original and fixed CSS alike", () => {
+					const fixed = fs.readFileSync(fixedFile, "utf8");
+					const processor = new SourceProcessor();
+					const options = {
+						mode: /** @type {const} */ ("minify"),
+						transforms: { removeDeadRules: false }
+					};
+					const original = processor.process(source, options).code;
+					const corrected = processor.process(fixed, options).code;
+					expect(original).not.toBe("");
+					expect(original).toBe(corrected);
+				});
+			}
+
 			it("tokenizes", () => {
 				expect(
 					snapshotOf(
@@ -322,14 +357,48 @@ describe("CSS syntax — invariants", () => {
 				});
 			}
 
+			// Opt-in, as each set styles the elements its sheet reaches in a browser.
+			// One test answers every marked set, so an entry naming one set is not
+			// stale for the others.
+			if (behavior.length > 0) {
+				it("styles as its source when printed", async () => {
+					/** @type {{ preset: string, report: Report }[]} */
+					const findings = [];
+					for (const one of behavior) {
+						const { code } = /** @type {{ code: string }} */ (
+							new SourceProcessor().process(source, printOptions(one).options)
+						);
+						const reports = await renders.difference(source, code);
+						// A marked source past the budget would hold nothing.
+						expect(reports).not.toBeNull();
+						for (const report of /** @type {Report[]} */ (reports)) {
+							findings.push({ preset: JSON.stringify(one), report });
+						}
+					}
+					expect(
+						unexplained(
+							findings,
+							expected.filter((entry) => entry.relation === "behavior"),
+							source
+						)
+					).toEqual([]);
+				}, 60000);
+			}
+
 			it("holds its invariants", () => {
-				expect(
-					unexplained(
-						invariantFindings(syntax, [[name, source]]),
-						expected,
-						source
-					)
-				).toEqual([]);
+				const findings = invariantFindings(syntax, [[name, source]]);
+				const agreed = syntax.agreementReports(source);
+				for (const report of agreed || []) {
+					findings.push({ label: name, preset: "parse", report });
+				}
+				// Without css-tree nothing is compared, so no difference is excused; a
+				// fixture marking no set answers no `behavior` entry, so it is stale here.
+				const reachable = expected.filter(
+					(entry) =>
+						(agreed !== null || entry.relation !== "agreement") &&
+						(behavior.length === 0 || entry.relation !== "behavior")
+				);
+				expect(unexplained(findings, reachable, source)).toEqual([]);
 			});
 		});
 	}
@@ -344,5 +413,20 @@ describe("CSS syntax — invariants", () => {
 			}))
 		);
 		expect(reports.map((report) => report.repro)).toEqual([]);
+	});
+
+	// Only code compiled once counting starts is counted, so the fixtures a
+	// `source(n)` builds are minified by a copy of the syntax loaded for them.
+	it("does work in proportion to each fixture's size", () => {
+		const left = unexplainedScaling(() => {
+			/** @type {typeof syntax | undefined} */
+			let fresh;
+			jest.isolateModules(() => {
+				fresh = require("../../helpers/syntaxInvariants/css");
+			});
+			return /** @type {typeof syntax} */ (fresh);
+		}, all);
+		// A runtime without V8's inspector has nothing to count with.
+		if (left !== null) expect(left).toEqual([]);
 	});
 });

@@ -2,7 +2,9 @@
 
 const MinimizerPlugin = require("minimizer-webpack-plugin");
 
-/** @type {(name: string, options: import("../../../../").Configuration) => import("../../../../").Configuration} */
+/** @import { Configuration } from "../../../../" */
+
+/** @type {(name: string, options: Configuration) => Configuration} */
 const config = (name, options) => ({
 	mode: "production",
 	// Chrome 50 still needs `-webkit-user-select`, so the stylesheet shows the
@@ -24,6 +26,11 @@ const config = (name, options) => ({
 				test: /animated\.svg$/,
 				type: "asset/resource",
 				generator: { filename: "animated.svg" }
+			},
+			{
+				test: /(?:editor-selector|whitespace-empty)\.svg$/,
+				type: "asset/resource",
+				generator: { filename: `${name}-[name][ext]` }
 			}
 		]
 	},
@@ -116,8 +123,12 @@ module.exports = [
 		}
 	}),
 	...[
-		{ name: "colors", xml: { shortenColors: true } },
-		{ name: "paths", xml: { shortenPathData: true } },
+		// Each spelling switch on its own, the other two off.
+		{
+			name: "colors",
+			xml: { shortenNumbers: false, shortenPathData: false }
+		},
+		{ name: "paths", xml: { shortenNumbers: false, shortenColors: false } },
 		{
 			name: "containers",
 			xml: { removeEmptyElements: true, collapseWhitespace: true }
@@ -162,6 +173,111 @@ module.exports = [
 					sortSymbols: true,
 					convertShapes: true,
 					removeEmptyElements: true
+				}
+			}
+		}
+	}),
+	config("optional", {
+		entry: "./optional.js",
+		optimization: {
+			minimizeOptions: {
+				xml: {
+					removeScripts: true,
+					removeTitles: true,
+					removeDescriptions: true,
+					removeRasterImages: true,
+					removeXlink: true,
+					removeDimensions: true,
+					removeDoctype: true,
+					cleanupIds: true,
+					removeHiddenElements: true,
+					removeUnusedNamespaces: true,
+					collapseWhitespace: true
+				}
+			}
+		}
+	}),
+	// `false` drops the legal notice "some" keeps, and "all" keeps every comment.
+	...[
+		{ name: "uncommented", comments: false },
+		{ name: "commented", comments: "all" }
+	].map(({ name, comments }) =>
+		config(name, {
+			entry: "./comments.js",
+			optimization: { minimizeOptions: { xml: { comments } } }
+		})
+	),
+	// Recomposed within the precision, a matrix becomes a rotation about a point.
+	config("transforms", {
+		entry: "./transforms.js",
+		optimization: {
+			minimizeOptions: {
+				xml: { shortenNumbers: true, convertTransforms: true }
+			}
+		}
+	}),
+	// A path wholly outside the root `viewBox` goes.
+	config("offcanvas", {
+		entry: "./offcanvas.js",
+		optimization: { minimizeOptions: { xml: { removeOffCanvasPaths: true } } }
+	}),
+	// Paths whose bounds do not overlap merge into one.
+	config("disjoint", {
+		entry: "./disjoint.js",
+		optimization: { minimizeOptions: { xml: { mergeDisjointPaths: true } } }
+	}),
+	// A path's transform goes into its points, its stroke widened to match.
+	config("applied", {
+		entry: "./applied.js",
+		optimization: {
+			minimizeOptions: {
+				xml: {
+					shortenNumbers: true,
+					shortenPathData: true,
+					applyTransforms: true
+				}
+			}
+		}
+	}),
+	// A curve that keeps to one circle becomes an arc of it.
+	config("arcs", {
+		entry: "./arcs.js",
+		optimization: {
+			minimizeOptions: {
+				xml: {
+					shortenNumbers: true,
+					shortenPathData: true,
+					convertCurvesToArcs: true
+				}
+			}
+		}
+	}),
+	// An element no SVG specification defines goes with its content.
+	config("unknown", {
+		entry: "./unknown.js",
+		optimization: { minimizeOptions: { xml: { removeUnknownElements: true } } }
+	}),
+	// Scripts and event handlers reach the JavaScript minifier, styles the CSS one.
+	config("scripts", {
+		entry: "./scripts.js",
+		optimization: { minimizeOptions: { xml: { collapseWhitespace: true } } }
+	}),
+	// What svgo's lossier switches do, each opted into.
+	config("lossy", {
+		entry: "./lossy.js",
+		optimization: {
+			minimizeOptions: {
+				xml: {
+					shortenNumbers: true,
+					shortenPathData: true,
+					convertTransforms: true,
+					anglePrecision: 1,
+					convertCurvesToArcs: "loose",
+					inlineStyles: true,
+					inlineStylePseudoClasses: [":hover"],
+					removeUnknownAttributes: true,
+					removeDeprecatedAttributes: true,
+					collapseAttributeWhitespace: true
 				}
 			}
 		}

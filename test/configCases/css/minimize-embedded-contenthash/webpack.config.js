@@ -2,6 +2,9 @@
 
 const MinimizerPlugin = require("minimizer-webpack-plugin");
 const cssMinify = require("../../../../lib/css/cssMinify");
+const jsMinify = require("../../../../lib/javascript/jsMinify");
+
+/** @import { Configuration } from "../../../../" */
 
 /**
  * Two builds alike but for one CSS minifier option, which rewrites `16px` to
@@ -9,7 +12,7 @@ const cssMinify = require("../../../../lib/css/cssMinify");
  * `[contenthash]` that did not follow the embedded source would name both the
  * same file.
  * @param {boolean} convertLengthUnits whether to convert the length
- * @returns {import("../../../../").Configuration} the configuration
+ * @returns {Configuration} the configuration
  */
 const config = (convertLengthUnits) => ({
 	target: "node",
@@ -30,7 +33,7 @@ const config = (convertLengthUnits) => ({
 				apply: (compiler) => {
 					new MinimizerPlugin({
 						test: /\.(?:[cm]?js|css)(\?.*)?$/i,
-						minify: [MinimizerPlugin.terserMinify, cssMinify],
+						minify: [jsMinify, cssMinify],
 						minimizerOptions: [
 							{ compress: { passes: 2 } },
 							{ convertLengthUnits }
@@ -43,5 +46,5 @@ const config = (convertLengthUnits) => ({
 	experiments: { css: true }
 });
 
-/** @type {import("../../../../").Configuration[]} */
+/** @type {Configuration[]} */
 module.exports = [config(false), config(true)];

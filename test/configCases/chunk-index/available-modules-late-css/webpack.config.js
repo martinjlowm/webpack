@@ -1,10 +1,14 @@
 "use strict";
 
-const webpack = require("../../../../");
+const {
+	Compilation,
+	NormalModuleReplacementPlugin,
+	WebpackError
+} = require("../../../../");
 
-const { Compilation, NormalModuleReplacementPlugin, WebpackError } = webpack;
+/** @import { Configuration, Chunk } from "../../../../" */
 
-/** @type {import("../../../../").Configuration[]} */
+/** @type {Configuration[]} */
 module.exports = [false, true].map((late, index) => ({
 	mode: "production",
 	target: "web",
@@ -51,7 +55,7 @@ module.exports = [false, true].map((late, index) => ({
 								);
 							}
 							const child =
-								/** @type {import("../../../../").Chunk} */
+								/** @type {Chunk} */
 								(compilation.namedChunks.get("child"));
 							const hasX = [
 								...compilation.chunkGraph.getChunkModulesIterable(child)

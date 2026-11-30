@@ -10,6 +10,7 @@ const {
 	TreeEvents,
 	agreement,
 	agreementInvariant,
+	behaviorSweep,
 	collectFiles,
 	compress,
 	cutsAt,
@@ -754,9 +755,9 @@ describe("compare-tools-harness", () => {
 				printed: "a!",
 				reports: []
 			});
-			expect(
-				idempotence({ minify, source: "a", says }).reports[0].what
-			).toBe("differs, +1 B");
+			expect(idempotence({ minify, source: "a", says }).reports[0].what).toBe(
+				"differs, +1 B"
+			);
 		});
 
 		it("reports a first print that throws", () => {
@@ -792,9 +793,9 @@ describe("compare-tools-harness", () => {
 	describe("formatSecond", () => {
 		it("writes each second-pass outcome as its cell", () => {
 			expect(formatSecond(undefined)).toBe("-");
-			expect(
-				formatSecond({ stable: false, delta: 0, error: "x" })
-			).toBe("threw");
+			expect(formatSecond({ stable: false, delta: 0, error: "x" })).toBe(
+				"threw"
+			);
 			expect(formatSecond({ stable: true, delta: 0 })).toBe("-");
 			expect(formatSecond({ stable: false, delta: 0 })).toBe("moved");
 			expect(formatSecond({ stable: false, delta: -3 })).toBe("-3 B");
@@ -926,7 +927,11 @@ describe("compare-tools-harness", () => {
 		it("gathers one repro found in several sources into one finding", () => {
 			const groups = findingGroups();
 			groups.add(finding("idempotence", "    a -> b"), "default", "one.html");
-			groups.add(finding("idempotence", "    a -> b"), "aggressive", "two.html");
+			groups.add(
+				finding("idempotence", "    a -> b"),
+				"aggressive",
+				"two.html"
+			);
 			const { text, count } = written(groups);
 			expect(count).toBe(1);
 			expect(text).toContain("2 sources, from one.html");
@@ -961,6 +966,18 @@ describe("compare-tools-harness", () => {
 			expect(count).toBe(1);
 			expect(text).toContain("stale — 1 expectation(s) matched nothing");
 			expect(text).toContain("idempotence: gone");
+		});
+
+		it("holds an entry naming no fixture stale only on a run reading every fixture", () => {
+			const entry = { relation: "idempotence", contains: "gone", why: "…" };
+			const scoped = { ...entry, source: "one" };
+			process.env.FIXTURE = "one";
+			try {
+				expect(written(findingGroups([entry])).count).toBe(0);
+				expect(written(findingGroups([scoped])).count).toBe(1);
+			} finally {
+				delete process.env.FIXTURE;
+			}
 		});
 
 		it("lets a source-scoped entry cover the fixture it names", () => {
@@ -1094,6 +1111,66 @@ describe("compare-tools-harness", () => {
 			process.env.RELATION = "respelling quote-double";
 			expect(kept(["one.html"], ["legacy"])).toEqual(["b"]);
 		});
+
+		it("keeps a `behavior` entry only for the one preset the sweep renders", () => {
+			/** @type {import("../../../tooling/compare-tools-harness").Expected[]} */
+			const behavior = [
+				{ relation: "behavior", contains: "any", why: "…" },
+				{ relation: "behavior", contains: "first", presets: ["a"], why: "…" },
+				{ relation: "behavior", contains: "later", presets: ["b"], why: "…" }
+			];
+			const kept = (/** @type {string[]} */ presets) =>
+				wantedExpectations(behavior, ["one"], presets).map(
+					(entry) => entry.contains
+				);
+			expect(kept(["a", "b"])).toEqual(["any", "first"]);
+			expect(kept([])).toEqual([]);
+		});
+	});
+
+	describe("behaviorSweep", () => {
+		const { INVARIANT_BUDGET, fixture } = require("../../helpers/fixture");
+
+		it("adds what each print renders otherwise, skipping what it cannot render", async () => {
+			const source = fixture("css", "minimize");
+			const moved = source.replace("margin : 0  auto ;", "margin : 1px auto ;");
+			const large = source + " ".repeat(INVARIANT_BUDGET);
+			const unprinted = `${source}\n`;
+			const print = jest.fn((/** @type {string} */ text) =>
+				text === unprinted ? null : text === moved ? source : text
+			);
+			/** @type {[string, string][]} */
+			const added = [];
+			const written = jest.spyOn(process.stderr, "write").mockReturnValue(true);
+			try {
+				await behaviorSweep({
+					lang: "css",
+					corpus: [
+						["large", large],
+						["unprinted", unprinted],
+						["same", source],
+						["moved", moved]
+					],
+					print,
+					preset: "default",
+					groups: {
+						add: (report, preset, label) => added.push([preset, label])
+					}
+				});
+				expect(written).toHaveBeenCalledWith(
+					expect.stringMatching(
+						/^rendered 2 sources beside their print under default \(2 past the budget or not drawn\)/
+					)
+				);
+			} finally {
+				written.mockRestore();
+			}
+			expect(print).not.toHaveBeenCalledWith(large);
+			expect(added.length).toBeGreaterThan(0);
+			expect(new Set(added.map(([, label]) => label))).toEqual(
+				new Set(["moved"])
+			);
+		}, 60000);
 	});
 });
 
@@ -1131,7 +1208,11 @@ describe("sweepExitCode", () => {
 
 	it("reads the flag out of the whole command line", () => {
 		expect(
-			sweepExitCode(0, ["A"], ["node", "x.js", "--invariants", "--require-corpus"])
+			sweepExitCode(
+				0,
+				["A"],
+				["node", "x.js", "--invariants", "--require-corpus"]
+			)
 		).toBe(1);
 		expect(sweepExitCode(0, ["A"], ["node", "x.js", "--invariants"])).toBe(0);
 	});
@@ -1139,12 +1220,12 @@ describe("sweepExitCode", () => {
 
 describe("sweepMode", () => {
 	it("reads the mode whichever side of the modifier it stands", () => {
-		expect(sweepMode(["node", "x.js", "--invariants", "--require-corpus"])).toBe(
-			"--invariants"
-		);
-		expect(sweepMode(["node", "x.js", "--require-corpus", "--invariants"])).toBe(
-			"--invariants"
-		);
+		expect(
+			sweepMode(["node", "x.js", "--invariants", "--require-corpus"])
+		).toBe("--invariants");
+		expect(
+			sweepMode(["node", "x.js", "--require-corpus", "--invariants"])
+		).toBe("--invariants");
 	});
 
 	it("reads the other modes unchanged", () => {
@@ -1161,12 +1242,26 @@ describe("sweepMode", () => {
 
 describe("profileShares", () => {
 	it("counts each sample toward its file, the engine's work by name", () => {
-		const frame = (/** @type {string} */ functionName, /** @type {string} */ url) => ({
+		const frame = (
+			/** @type {string} */ functionName,
+			/** @type {string} */ url
+		) => ({
 			callFrame: { functionName, url }
 		});
 		const nodes = [
-			{ id: 1, ...frame("minify", "file:///x/node_modules/terser/lib/minify.js") },
-			{ id: 2, ...frame("print", pathToFileURL(path.join(__dirname, "../../../lib/javascript/syntax-printer.js")).href) },
+			{
+				id: 1,
+				...frame("minify", "file:///x/node_modules/terser/lib/minify.js")
+			},
+			{
+				id: 2,
+				...frame(
+					"print",
+					pathToFileURL(
+						path.join(__dirname, "../../../lib/javascript/syntax-printer.js")
+					).href
+				)
+			},
 			{ id: 3, ...frame("(garbage collector)", "") },
 			{ id: 4, ...frame("anonymous", "") },
 			{ id: 5, ...frame("helper", "file:///x/node_modules/other/index.js") }
@@ -1184,9 +1279,9 @@ describe("profileShares", () => {
 			["(generated)", 5 / 80]
 		]);
 		expect(profileShares({ nodes, samples: [], timeDeltas: [] })).toEqual([]);
-		expect(
-			profileShares({ nodes, samples: [1], timeDeltas: [0] })
-		).toEqual([["terser minify.js", 0]]);
+		expect(profileShares({ nodes, samples: [1], timeDeltas: [0] })).toEqual([
+			["terser minify.js", 0]
+		]);
 	});
 });
 
@@ -1259,7 +1354,11 @@ describe("parser agreement", () => {
 		]);
 		// A node one side lacks is one difference, not one per node after it.
 		expect(
-			treeDifferences(paragraphs(["a", "c"]), paragraphs(["a", "b", "c"]), "ref")
+			treeDifferences(
+				paragraphs(["a", "c"]),
+				paragraphs(["a", "b", "c"]),
+				"ref"
+			)
 		).toEqual(['/body[1]/p[2]: ref nothing, tool text "b"']);
 		expect(
 			treeDifferences(
@@ -1327,16 +1426,16 @@ describe("parser agreement", () => {
 		/** @typedef {import("../../../tooling/compare-tools-harness").TreeReader} TreeReader */
 		const readers = new Map(
 			/** @type {[string, TreeReader][]} */ ([
-			["ref", reference],
-			["same", (source) => Promise.resolve(paragraphs(source.split(" ")))],
-			["other", () => paragraphs(["no", "b", "x"])],
-			[
-				"throws",
-				() => {
-					throw new Error("bad input\nmore");
-				}
-			]
-		])
+				["ref", reference],
+				["same", (source) => Promise.resolve(paragraphs(source.split(" ")))],
+				["other", () => paragraphs(["no", "b", "x"])],
+				[
+					"throws",
+					() => {
+						throw new Error("bad input\nmore");
+					}
+				]
+			])
 		);
 		const cell = agreement("ref", readers, "a b");
 		expect(await cell("ref")).toBe("reference");

@@ -1,6 +1,8 @@
 "use strict";
 
-/** @type {import("../../../../").Configuration} */
+/** @import { Configuration } from "../../../../" */
+
+/** @type {Configuration} */
 module.exports = {
 	target: "web",
 	mode: "production",
@@ -11,6 +13,8 @@ module.exports = {
 	output: {
 		filename: "[name].js"
 	},
+	// The page's tag is refused, so the files are emitted despite the error.
+	optimization: { emitOnErrors: true },
 	experiments: {
 		html: true
 	}

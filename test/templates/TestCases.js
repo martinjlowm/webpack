@@ -1,5 +1,7 @@
 "use strict";
 
+/** @import { Configuration, Compiler, Stats } from "../../" */
+
 require("../helpers/warmup-webpack");
 
 /** @typedef {{ name: string, tests: string[] }} Category */
@@ -58,10 +60,18 @@ const categories = fs.readdirSync(casesPath).map((cat) => ({
  * @returns {EXPECTED_ANY} logger object
  */
 const createLogger = (appendTarget, appendErrors) => ({
-	log: (/** @type {string} */ l) => appendTarget.push(l),
-	debug: (/** @type {string} */ l) => appendTarget.push(l),
-	trace: (/** @type {string} */ l) => appendTarget.push(l),
-	info: (/** @type {string} */ l) => appendTarget.push(l),
+	log: (/** @type {string} */ l) => {
+		appendTarget.push(l)
+	},
+	debug: (/** @type {string} */ l) => {
+		appendTarget.push(l)
+	},
+	trace: (/** @type {string} */ l) => {
+		appendTarget.push(l)
+	},
+	info: (/** @type {string} */ l) => {
+		appendTarget.push(l)
+	},
 	// Collect warn/error separately: every infrastructure warning/error must be
 	// declared in the case's infrastructure-log.js or the test fails, so a cache
 	// store/restore failure can't slip through unnoticed.
@@ -104,7 +114,7 @@ const describeCases = (config) => {
 			describe(category.name, () => {
 				jest.setTimeout(testTimeout(30000));
 
-				for (const testName of category.tests.filter((test) => {
+				const tests = category.tests.filter((test) => {
 					const testDirectory = path.join(casesPath, category.name, test);
 					const filterPath = path.join(testDirectory, "test.filter.js");
 					if (fs.existsSync(filterPath) && !require(filterPath)(config)) {
@@ -116,7 +126,9 @@ const describeCases = (config) => {
 						return false;
 					}
 					return true;
-				})) {
+				});
+
+				for (const testName of tests) {
 					/** @type {string[]} */
 					const infraStructureLog = [];
 					/** @type {string[]} */
@@ -150,16 +162,18 @@ const describeCases = (config) => {
 						};
 						const testConfigPath = path.join(testDirectory, "test.config.js");
 						if (fs.existsSync(testConfigPath)) {
-							testConfig = require(testConfigPath);
+							// a case's own config sets what it needs on top of the defaults
+							testConfig = { ...testConfig, ...require(testConfigPath) };
 						}
 
-						const TerserPlugin = require("minimizer-webpack-plugin");
+						const MinimizerPlugin = require("minimizer-webpack-plugin");
 
-						const terserForTesting = new TerserPlugin({
+						const minimizerForTesting = new MinimizerPlugin({
+							minify: require("../../lib/javascript/jsMinify"),
 							parallel: false
 						});
-						/** @type {import("../../").Configuration} */
-						let options = /** @type {import("../../").Configuration} */ ({
+						/** @type {Configuration} */
+						let options = /** @type {Configuration} */ ({
 							context: casesPath,
 							entry: `./${category.name}/${testName}/`,
 							target: config.target || "async-node",
@@ -168,7 +182,7 @@ const describeCases = (config) => {
 							optimization: config.mode
 								? {
 										emitOnErrors: true,
-										minimizer: [terserForTesting],
+										minimizer: [minimizerForTesting],
 										...config.optimization
 									}
 								: {
@@ -184,7 +198,7 @@ const describeCases = (config) => {
 										concatenateModules: false,
 										moduleIds: "size",
 										chunkIds: "size",
-										minimizer: [terserForTesting],
+										minimizer: [minimizerForTesting],
 										...config.optimization
 									},
 							performance: {
@@ -205,14 +219,10 @@ const describeCases = (config) => {
 								filename: config.module ? "bundle.mjs" : "bundle.js",
 								// generated runtime runs in this Node.js process; avoid `?.` on
 								// Node < 14 and `Object.hasOwn` on Node < 16.9
-								...(supportsOptionalChaining() && supportsObjectHasOwn()
-									? {}
-									: {
+								...(!(supportsOptionalChaining() && supportsObjectHasOwn()) && {
 											environment: {
-												...(supportsOptionalChaining()
-													? {}
-													: { optionalChaining: false }),
-												...(supportsObjectHasOwn() ? {} : { hasOwn: false })
+												...(!supportsOptionalChaining() && { optionalChaining: false }),
+												...(!supportsObjectHasOwn() && { hasOwn: false })
 											}
 										})
 							},
@@ -263,7 +273,7 @@ const describeCases = (config) => {
 							},
 							plugins: [
 								...(config.plugins || []),
-								/** @this {import("../../").Compiler} */
+								/** @this {Compiler} */
 								function testCasesTest() {
 									this.hooks.compilation.tap(
 										"TestCasesTest",
@@ -421,7 +431,7 @@ const describeCases = (config) => {
 								const run = () => {
 									const deprecationTracker = deprecationTracking.start();
 									compiler.run((err, _stats) => {
-										const stats = /** @type {import("../../").Stats} */ (_stats);
+										const stats = /** @type {Stats} */ (_stats);
 										const deprecations = deprecationTracker();
 										// closed so its cache does not store after the test, see ConfigTestCases
 										if (err) {

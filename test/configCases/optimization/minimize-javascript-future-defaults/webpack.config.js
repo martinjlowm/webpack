@@ -1,6 +1,8 @@
 "use strict";
 
-/** @type {import("../../../../").Configuration} */
+/** @import { Configuration } from "../../../../" */
+
+/** @type {Configuration} */
 module.exports = {
 	target: "node",
 	mode: "production",
@@ -10,7 +12,7 @@ module.exports = {
 		minimizer: ["..."]
 	},
 	experiments: {
-		// Minifies through webpack's printer rather than terser as published.
+		// Minifies through webpack's printer, as without `futureDefaults`.
 		futureDefaults: true
 	}
 };

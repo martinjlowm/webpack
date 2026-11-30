@@ -4,7 +4,9 @@ const fs = require("fs");
 const path = require("path");
 const webpack = require("../../../../");
 
-/** @type {import("../../../../").WebpackPluginInstance} */
+/** @import { WebpackPluginInstance, Configuration } from "../../../../" */
+
+/** @type {WebpackPluginInstance} */
 const copyTest = {
 	apply(compiler) {
 		compiler.hooks.compilation.tap("Test", (compilation) => {
@@ -26,7 +28,7 @@ const copyTest = {
 	}
 };
 
-/** @type {import("../../../../").Configuration} */
+/** @type {Configuration} */
 module.exports = {
 	target: ["web", "es2022"],
 	entry: {
@@ -41,7 +43,7 @@ module.exports = {
 		parser: {
 			html: {
 				// A tag's own comment wins over this, so the pages below show both.
-				chunkName: "option-[index]",
+				chunkName: "[page]-option-[index]",
 				sources: ["...", { tag: "a", attribute: "href", type: "html" }]
 			}
 		}

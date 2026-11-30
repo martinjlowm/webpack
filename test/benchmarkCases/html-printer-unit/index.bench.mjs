@@ -17,12 +17,13 @@
 
 import { createRequire } from "module";
 
+/** @import syntax from "../../../lib/html/syntax.js" */
+/** @import { Bench } from "tinybench" */
+
 const require = createRequire(import.meta.url);
 
-/** @type {typeof import("../../../lib/html/syntax")} */
-const htmlSyntax = require("../../../lib/html/syntax.js");
-
-const { SourceProcessor } = htmlSyntax;
+/** @type {typeof syntax} */
+const { SourceProcessor } = require("../../../lib/html/syntax.js");
 
 // No large real-world HTML ships in the repo, so generate a deterministic
 // document mixing tree construction, entity references, comments, lists/tables
@@ -153,7 +154,7 @@ const FIXTURES = [
 ];
 
 /**
- * @param {import("tinybench").Bench} bench bench
+ * @param {Bench} bench bench
  * @returns {void}
  */
 export default (bench) => {

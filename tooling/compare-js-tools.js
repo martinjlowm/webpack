@@ -1,5 +1,5 @@
 /*
-	MIT License http://www.opensource.org/licenses/mit-license.php
+	MIT License https://www.opensource.org/licenses/mit-license.php
 	Author sheo13666q @sheo13666q
 */
 
@@ -48,6 +48,8 @@ const {
 	minifyOnePass,
 	parsesAsLatest,
 	printerFor,
+	runsModules,
+	secondPassRelation,
 	spansEitherGoal,
 	sweepRespellings,
 	tokenMeaning
@@ -79,6 +81,9 @@ const {
 	wantedExpectations,
 	wantedRespelling
 } = require("./compare-tools-harness");
+
+/** @import { Tool, Expected } from "./compare-tools-harness.js" */
+/** @import { Report, PuritySource } from "../test/helpers/syntaxInvariants/relations.js" */
 
 const ROOT = path.resolve(__dirname, "..");
 const CACHE_NAME = "js-tool-comparison";
@@ -163,7 +168,7 @@ const readOxcResult = (result) => {
 
 // Each entry builds its callable on demand, so the measuring worker loads only
 // the one tool it measures — anything else would land in that tool's peak RSS.
-/** @type {import("./compare-tools-harness").Tool[]} */
+/** @type {Tool[]} */
 const TOOLS = [
 	{
 		// What a build asks for: a syntax tree, whose objects are built only
@@ -808,7 +813,7 @@ const reportable = (differences, limit = 10) =>
  * a build parses with, or null where they agree or acorn refuses it.
  * @param {string} source a script or a module
  * @param {EXPECTED_ANY} options what to parse it as
- * @returns {import("../test/helpers/syntaxInvariants/relations").Report[]} the difference, as a finding
+ * @returns {Report[]} the difference, as a finding
  */
 const acornDifference = (source, options) => {
 	/** @type {EXPECTED_ANY} */
@@ -843,7 +848,7 @@ const acornDifference = (source, options) => {
  * it, and otherwise a `SyntaxError`, as acorn's own refusal is.
  * @param {string} source a program cut short
  * @param {EXPECTED_ANY} options what to parse it as
- * @returns {import("../test/helpers/syntaxInvariants/relations").Report[]} the difference, as a finding
+ * @returns {Report[]} the difference, as a finding
  */
 const cutDifference = (source, options) => {
 	try {
@@ -885,7 +890,7 @@ const cutDifference = (source, options) => {
 };
 
 // Divergences already answered for, each with why it stands.
-/** @type {import("./compare-tools-harness").Expected[]} */
+/** @type {Expected[]} */
 const EXPECTED = [
 	{
 		relation: "respelling hex",
@@ -902,10 +907,23 @@ const EXPECTED = [
 	},
 	{
 		relation: "idempotence",
-		contains: "(r.entrySeq()",
+		contains: ".entrySeq().forEach(",
 		source: "Swagger UI 5 (bundle)",
 		presets: ["default"],
 		why: "`a?(b,c):c` printing as `a&&(b),c` parenthesizes a call left of `,`: an unread call may print as its arguments' sequence or what its function returns, which the printed text no longer tells apart"
+	},
+	{
+		relation: "idempotence",
+		contains: "return 3*(",
+		source: "Swagger UI 5 (bundle)",
+		presets: ["default"],
+		why: "the `.entrySeq()` parentheses above, read by a second mangling pass: past its renames, only those parentheses move"
+	},
+	{
+		relation: "idempotence",
+		contains: "rename-only",
+		presets: ["default"],
+		why: "known bug: the mangler ranks the characters it names from by how often the source holds them, counted before the one pass prints, so the code compressing rewrites or drops still counts: its output ranks them otherwise and a second pass renames (the `expected.json` of every fixture it renames, `hz-1` among them)"
 	}
 ];
 
@@ -1041,7 +1059,7 @@ const invariants = async (write) => {
 		const [, presetOptions] = /** @type {[string, EXPECTED_ANY]} */ (
 			PRESETS.find(([name]) => name === "format")
 		);
-		/** @type {import("../test/helpers/syntaxInvariants/relations").PuritySource[]} */
+		/** @type {PuritySource[]} */
 		const sources = [];
 		for (const [label, source, options] of corpus) {
 			const settled = options === undefined ? goalFor(source) : options;
@@ -1094,12 +1112,14 @@ const invariants = async (write) => {
 	const wantsBehavior = wantedRelation("behavior");
 	const wantsMeaning = wantedRelation("meaning");
 	const wantsNotices = wantedRelation("notices");
+	const wantsResidue = wantedRelation("residue");
 	if (
 		wantsIdempotence ||
 		wantsRespelling ||
 		wantsBehavior ||
 		wantsMeaning ||
-		wantsNotices
+		wantsNotices ||
+		wantsResidue
 	) {
 		// Only what a script does before it returns is compared: a promise it
 		// leaves rejected, such as an `import()` with no loader, is ignored, and
@@ -1107,14 +1127,17 @@ const invariants = async (write) => {
 		const ignore = () => {};
 		if (wantsBehavior) process.on("unhandledRejection", ignore);
 		let ran = 0;
-		// Respelling asks the first preset, behavior and meaning the ones
-		// printing alone, notices every one.
+		let ranModules = 0;
+		// Respelling asks the first preset, meaning the ones printing alone,
+		// residue the compressing ones, the rest every one.
 		const printing = presets.filter(
 			([name, presetOptions], i) =>
 				wantsIdempotence ||
 				wantsNotices ||
+				wantsBehavior ||
 				(wantsRespelling && i === 0) ||
-				((wantsBehavior || wantsMeaning) && presetOptions.compress === false)
+				(wantsMeaning && presetOptions.compress === false) ||
+				(wantsResidue && presetOptions.compress !== false)
 		);
 		let read = 0;
 		for (const [label, source, options] of corpus) {
@@ -1159,18 +1182,30 @@ const invariants = async (write) => {
 						groups.add(report, preset, label);
 					}
 				}
-				// Compressed or renamed, what a script observes may change by
-				// contract; printed alone, nothing it does may.
-				if (
-					printed !== null &&
-					wantsBehavior &&
-					!module &&
-					presetOptions.compress === false
-				) {
-					const reports = behaviorDifference(source, printed);
-					if (reports !== null) ran++;
+				// Compressed or renamed, a program may change what it observes by
+				// contract, so only a self-contained one is held to what it does;
+				// printed alone, nothing it does may.
+				if (printed !== null && wantsBehavior) {
+					const reports = behaviorDifference(source, printed, {
+						module,
+						compressed: !alone
+					});
+					if (reports !== null) {
+						if (module) ranModules++;
+						else ran++;
+					}
 					for (const report of reports || []) {
 						groups.add(report, preset, label);
+					}
+				}
+				if (printed !== null && (wantsIdempotence || wantsResidue)) {
+					for (const report of secondPassRelation(
+						presetOptions,
+						module
+					)(printed)) {
+						if (wantedRelation(report.relation)) {
+							groups.add(report, preset, label);
+						}
 					}
 				}
 				// Under the first preset only: whether a spelling decides the
@@ -1191,7 +1226,14 @@ const invariants = async (write) => {
 		}
 		log(`printed ${read} sources under ${printing.length} presets …`);
 		if (wantsBehavior) {
-			log(`ran ${ran} printed scripts against their sources …`);
+			log(
+				`ran ${ran} printed scripts and ${ranModules} printed modules against their sources …`
+			);
+			if (!runsModules()) {
+				log(
+					"… and no module: start Node.js with --experimental-vm-modules to run them"
+				);
+			}
 		}
 	}
 	return groups.write(write);
@@ -1212,13 +1254,70 @@ const reportInvariants = async () => {
 	return found;
 };
 
+// `precompile-schemas.js` in check mode, with `webpack` resolved to this
+// checkout: schema-utils minifies through `require("webpack")`, which a linked
+// or symlinked install would otherwise answer with another checkout's printer.
+const PRECOMPILE_HERE = `const Module = require("module");
+const resolve = Module._resolveFilename;
+Module._resolveFilename = function (request, ...rest) {
+	return resolve.call(this, request === "webpack" ? ${JSON.stringify(path.join(__dirname, ".."))} : request, ...rest);
+};
+require(${JSON.stringify(path.join(__dirname, "precompile-schemas.js"))});`;
+
 /**
- * `--invariants`: the relations alone, which need no install.
+ * Which generated files webpack's own JavaScript minifier writes and the
+ * printer as it stands would write differently: the schema checks, which only
+ * `lint:special` would otherwise catch.
+ * @returns {Promise<string[]>} each stale file, relative to the repository
+ */
+const staleMinifiedFiles = () =>
+	new Promise((resolve, reject) => {
+		const root = path.join(__dirname, "..");
+		const child = spawn(process.execPath, ["-e", PRECOMPILE_HERE], {
+			cwd: root,
+			stdio: ["ignore", "ignore", "pipe"]
+		});
+		let said = "";
+		child.stderr.setEncoding("utf8");
+		child.stderr.on("data", (chunk) => {
+			said += chunk;
+		});
+		child.on("error", reject);
+		child.on("close", (code) => {
+			/** @type {string[]} */
+			const stale = [];
+			const pattern = /^(.+) need to be updated$/gm;
+			for (let match = pattern.exec(said); match; match = pattern.exec(said)) {
+				stale.push(path.relative(root, match[1]));
+			}
+			if (code !== 0 && stale.length === 0) {
+				reject(new Error(`precompile-schemas.js failed:\n${said}`));
+			} else {
+				resolve(stale);
+			}
+		});
+	});
+
+/**
+ * `--invariants`: the relations alone, which need no install, and whether the
+ * files the minifier generates are current, checked meanwhile.
  * @returns {Promise<void>} resolves once the exit code is set
  */
 const reportInvariantsOnly = async () => {
+	const checking = staleMinifiedFiles();
 	const found = await reportInvariants();
+	const stale = await checking;
 	process.exitCode = sweepExitCode(found, _missingFixtures, process.argv);
+	if (stale.length === 0) {
+		process.stdout.write("\ngenerated files the minifier writes are current\n");
+		return;
+	}
+	process.stdout.write(
+		`\n${stale.length} generated file${stale.length === 1 ? "" : "s"} the minifier writes ${
+			stale.length === 1 ? "is" : "are"
+		} stale; run \`yarn fix:special\`:\n${stale.map((file) => `  ${file}\n`).join("")}`
+	);
+	process.exitCode = 1;
 };
 
 /**
@@ -1244,9 +1343,9 @@ const main = async () => {
 	await reportInvariants();
 	await installPackages(CACHE_NAME);
 	const acorn = load("acorn");
-	for (const [label, file, goal] of fixtures().filter(([name]) =>
-		wantedFixture(name)
-	)) {
+	for (const [label, file, goal] of fixtures()) {
+		if (!wantedFixture(label)) continue;
+
 		const code = await fs.promises.readFile(file, "utf8");
 		process.env[SOURCE_TYPE_VARIABLE] = goal;
 		/** @type {{ type: string, value: string }[]} */
@@ -1261,7 +1360,9 @@ const main = async () => {
 				before.size
 			} property names\n`
 		);
-		for (const stage of STAGES.filter(wantedStage)) {
+		for (const stage of STAGES) {
+			if (!wantedStage(stage)) continue;
+
 			const tools = TOOLS.filter(
 				(tool) => tool.stage === stage && wantedTool(tool.name)
 			);

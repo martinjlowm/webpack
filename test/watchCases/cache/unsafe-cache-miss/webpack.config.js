@@ -3,11 +3,11 @@
 const { WebpackError } = require("../../../../");
 const currentWatchStep = require("../../../helpers/currentWatchStep");
 
-/** @typedef {import("../../../../").Compiler} Compiler */
-/** @typedef {import("../../../../").Module} Module */
-/** @typedef {NonNullable<import("../../../../").Compilation["moduleMemCaches"]>} MemCaches */
+/** @import { Compiler, Module, Compilation, Configuration } from "../../../../" */
 
-/** @type {import("../../../../").Configuration} */
+/** @typedef {NonNullable<Compilation["moduleMemCaches"]>} MemCaches */
+
+/** @type {Configuration} */
 module.exports = {
 	mode: "development",
 	experiments: {

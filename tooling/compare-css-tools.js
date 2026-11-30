@@ -1,5 +1,5 @@
 /*
-	MIT License http://www.opensource.org/licenses/mit-license.php
+	MIT License https://www.opensource.org/licenses/mit-license.php
 	Author sheo13666q @sheo13666q
 */
 
@@ -35,10 +35,8 @@ const { promisify } = require("util");
 const zlib = require("zlib");
 const cssMinify = require("../lib/css/cssMinify");
 const { SourceProcessor } = require("../lib/css/syntax");
-const cssSyntaxParser = require("../lib/css/syntax").parser;
-
 const { Flag, NodeType, Part, isIdentStartCodePoint, unescapeIdentifier } =
-	cssSyntaxParser;
+	require("../lib/css/syntax").parser;
 
 const {
 	CSS_RESPELLINGS,
@@ -63,6 +61,7 @@ const {
 	TreeEvents,
 	agreement,
 	agreementInvariant,
+	behaviorSweep,
 	collectFiles,
 	compress,
 	exists,
@@ -94,6 +93,33 @@ const CACHE_NAME = "css-tool-comparison";
 const CACHE = path.join(ROOT, "node_modules/.cache", CACHE_NAME);
 const MODULES = path.join(CACHE, "node_modules");
 const load = loaderFor(CACHE);
+
+/**
+ * Whether a block-less at-rule's prelude ends at a `;` of its own: one inside
+ * an unclosed `(` or `[` is part of the prelude (CSS Syntax §5.4.9).
+ * @param {string} prelude the prelude's source, up to the at-rule's end
+ * @returns {boolean} true when the trailing `;` closes the at-rule
+ */
+const endsOwnStatement = (prelude) => {
+	let depth = 0;
+	let quote = "";
+	for (let i = 0; i < prelude.length; i++) {
+		const char = prelude[i];
+		if (char === "\\") {
+			i++;
+		} else if (quote !== "") {
+			if (char === quote) quote = "";
+		} else if (char === '"' || char === "'") {
+			quote = char;
+		} else if (char === "(" || char === "[") {
+			depth++;
+		} else if ((char === ")" || char === "]") && depth > 0) {
+			depth--;
+		}
+	}
+	return depth === 0;
+};
+
 const execFile = promisify(execFileCallback);
 
 // Enough of Tailwind's utility surface to look like a real build. `@source
@@ -308,11 +334,12 @@ const fixtures = () => [
 	)
 ];
 
-/** @typedef {import("../lib/css/syntax-parser").CssPath} CssPath */
+/** @import { CssPath } from "../lib/css/syntax-parser.js" */
+/** @import { Tool, TreeReader } from "./compare-tools-harness.js" */
 
 // Each entry builds its callable on demand, so the measuring worker loads only
 // the one tool it measures — anything else would land in that tool's peak RSS.
-/** @type {import("./compare-tools-harness").Tool[]} */
+/** @type {Tool[]} */
 const TOOLS = [
 	{
 		// `process` with no mode walks the whole stylesheet and prints nothing,
@@ -916,7 +943,9 @@ const webpackTree = (css) => {
 					`@${written}`,
 					atRuleOf(
 						written,
-						block ? prelude : prelude.replace(/;\s*$/, ""),
+						block || !endsOwnStatement(prelude)
+							? prelude
+							: prelude.replace(/;\s*$/, ""),
 						block !== null,
 						unescapeIdentifier
 					),
@@ -1017,7 +1046,7 @@ const postcssTree = (css) => {
 	return events;
 };
 
-/** @type {Map<string, import("./compare-tools-harness").TreeReader>} */
+/** @type {Map<string, TreeReader>} */
 const TREE_READERS = new Map([
 	["webpack", webpackTree],
 	["postcss", postcssTree],
@@ -1172,9 +1201,9 @@ const invariantFixtures = () => {
  * Nothing is installed and nothing is compared to, so this is the cheap half of
  * the script and the one a check can be gated on.
  * @param {(text: string) => void} write receives the report
- * @returns {number} how many distinct findings it named
+ * @returns {Promise<number>} how many distinct findings it named
  */
-const invariants = (write) => {
+const invariants = async (write) => {
 	const built = invariantFixtures();
 	// Filtered the same way the corpus is: a run narrowed to one fixture is not
 	// short of the ones it was never going to read, and the gate answers for the
@@ -1306,17 +1335,29 @@ const invariants = (write) => {
 		}
 		log(`… and ${cut} of them cut short inside a token …`);
 	}
+	// Under the first preset asked only: a browser rendering each source is the
+	// costliest relation, and what a print draws is asked the same way by each.
+	if (wantedRelation("behavior") && presets.length > 0) {
+		const [preset, options] = presets[0];
+		await behaviorSweep({
+			lang: "css",
+			corpus,
+			print: printerFor(options),
+			preset,
+			groups
+		});
+	}
 	return groups.write(write);
 };
 
 /**
  * The sweep as a section of the comparison's own report, so a run that asks
  * what the output costs is told what it owes as well.
- * @returns {number} how many distinct findings it named
+ * @returns {Promise<number>} how many distinct findings it named
  */
-const reportInvariants = () => {
+const reportInvariants = async () => {
 	process.stdout.write("\ninvariants — what the printer owes its own output\n");
-	const found = invariants((text) => process.stdout.write(text));
+	const found = await invariants((text) => process.stdout.write(text));
 	process.stdout.write(missingReport(_missingFixtures));
 	process.stdout.write(`\n${found} finding${found === 1 ? "" : "s"}\n`);
 	return found;
@@ -1325,13 +1366,13 @@ const reportInvariants = () => {
 const main = async () => {
 	// Before the install: the relations are webpack's own, so they answer in
 	// seconds whether or not there is anything to compare against yet.
-	reportInvariants();
+	await reportInvariants();
 	await setup();
 	const postcss = load("postcss");
 	const selectorParser = load("postcss-selector-parser");
-	for (const [label, file] of fixtures().filter(([name]) =>
-		wantedFixture(name)
-	)) {
+	for (const [label, file] of fixtures()) {
+		if (!wantedFixture(label)) continue;
+
 		// A trailing sourceMappingURL is a build artifact, not stylesheet content,
 		// and the tools disagree on keeping it.
 		const css = (await fs.promises.readFile(file, "utf8")).replace(
@@ -1347,7 +1388,9 @@ const main = async () => {
 				input.brotli
 			)} brotli, ${kb(input.zstd)} zstd), ${before.size} classes\n`
 		);
-		for (const stage of STAGES.filter(wantedStage)) {
+		for (const stage of STAGES) {
+			if (!wantedStage(stage)) continue;
+
 			const tools = TOOLS.filter(
 				(tool) => tool.stage === stage && wantedTool(tool.name)
 			);
@@ -1420,7 +1463,7 @@ const main = async () => {
  */
 const reportInvariantsOnly = async () => {
 	process.exitCode = sweepExitCode(
-		reportInvariants(),
+		await reportInvariants(),
 		_missingFixtures,
 		process.argv
 	);

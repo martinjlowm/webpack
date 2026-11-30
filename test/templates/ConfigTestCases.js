@@ -1,5 +1,10 @@
 "use strict";
 
+/** @import { FileCacheOptions, Configuration, Compiler, Stats, StatsModule } from "../../" */
+/** @import { TestConfig as RunnerTestConfig } from "../harness/runner/index.js" */
+/** @import { Subject } from "../helpers/ecmaConformance.js" */
+/** @import { Subject as AnalyzableConformanceSubject } from "../helpers/analyzableConformance.js" */
+
 require("../helpers/warmup-webpack");
 
 /** @typedef {Record<string, EXPECTED_ANY>} Env */
@@ -7,21 +12,22 @@ require("../helpers/warmup-webpack");
 /**
  * @typedef {object} SuiteConfig
  * @property {string} name suite name
- * @property {import("../../").FileCacheOptions=} cache filesystem cache options
+ * @property {FileCacheOptions=} cache filesystem cache options
  */
 /**
  * @typedef {object} TestConfig
- * @property {((i: number, options: import("../../").Configuration) => string | undefined)=} findBundle
+ * @property {((i: number, options: Configuration) => string | undefined)=} findBundle
  * @property {number=} timeout
+ * @property {number=} compileTimeout the least time each compile of the case gets, for a case a slow runtime takes past the defaults
  * @property {boolean=} noTests
  * @property {boolean=} ecmaConformance hold every emitted asset to `output.environment`, not only webpack's runtime modules — the case's own sources must then stay within it too
  * @property {RegExp[]=} ecmaConformanceExpected findings the case declares deliberate, each with the reason next to it; an entry that stops matching fails the case
  * @property {RegExp[]=} analyzableConformanceExpected ESM output a foreign bundler cannot follow that the case declares deliberate, each with the reason next to it; an entry that stops matching fails the case
  * @property {boolean=} restrictEnvironment run the bundle in a realm that really lacks what `output.environment` says the target lacks
  * @property {(() => void)=} beforeExecute
- * @property {((options: import("../../").Configuration) => void)=} afterExecute
- * @property {((scope: EXPECTED_ANY, options: import("../../").Configuration, target: EXPECTED_ANY) => void)=} moduleScope
- * @property {import("../harness/runner").TestConfig["setupDocument"]=} setupDocument prepare the page once per run, before any bundle executes
+ * @property {((options: Configuration) => void)=} afterExecute
+ * @property {((scope: EXPECTED_ANY, options: Configuration, target: EXPECTED_ANY) => void)=} moduleScope
+ * @property {RunnerTestConfig["setupDocument"]=} setupDocument prepare the page once per run, before any bundle executes
  */
 
 const path = require("path");
@@ -65,10 +71,18 @@ const categories = fs.readdirSync(casesPath).map((cat) => ({
  * @returns {EXPECTED_ANY} logger object
  */
 const createLogger = (appendTarget, appendErrors) => ({
-	log: (/** @type {string} */ l) => appendTarget.push(l),
-	debug: (/** @type {string} */ l) => appendTarget.push(l),
-	trace: (/** @type {string} */ l) => appendTarget.push(l),
-	info: (/** @type {string} */ l) => appendTarget.push(l),
+	log: (/** @type {string} */ l) => {
+		appendTarget.push(l)
+	},
+	debug: (/** @type {string} */ l) => {
+		appendTarget.push(l)
+	},
+	trace: (/** @type {string} */ l) => {
+		appendTarget.push(l)
+	},
+	info: (/** @type {string} */ l) => {
+		appendTarget.push(l)
+	},
 	// Collect warn/error separately: every infrastructure warning/error must be
 	// declared in the case's infrastructure-log.js or the test fails, so a cache
 	// store/restore failure can't slip through unnoticed.
@@ -124,6 +138,22 @@ const describeCases = (config) => {
 
 							return;
 						}
+						// Read now, as the compile tests take their timeouts when defined.
+						/** @type {number | undefined} */
+						let compileTimeout;
+						try {
+							compileTimeout = /** @type {TestConfig} */ (
+								require(path.join(testDirectory, "test.config.js"))
+							).compileTimeout;
+						} catch (_err) {
+							// no test config
+						}
+						/**
+						 * @param {number} ms the default time of a compile
+						 * @returns {number} the time this case's compile gets
+						 */
+						const compileTime = (ms) =>
+							testTimeout(Math.max(ms, compileTimeout || 0));
 						/** @type {string[]} */
 						const infraStructureLog = [];
 						/** @type {string[]} */
@@ -132,19 +162,19 @@ const describeCases = (config) => {
 						const testSubPath = path.join(config.name, category.name, testName);
 						const outputDirectory = path.join(outBaseDir, testSubPath);
 						const cacheDirectory = path.join(outBaseDir, ".cache", testSubPath);
-						/** @type {import("../../").Configuration} */
+						/** @type {Configuration} */
 						let options;
-						/** @type {import("../../").Configuration[]} */
+						/** @type {Configuration[]} */
 						let optionsArr;
 						/** @type {TestConfig} */
 						let testConfig;
-						/** @type {Map<string, import("../helpers/ecmaConformance").Subject>} */
+						/** @type {Map<string, Subject>} */
 						let generatedCode;
 
 						registerPerCaseSnapshotHooks(testDirectory, config.name);
 
 						beforeAll(async () => {
-							options = /** @type {import("../../").Configuration} */ (
+							options = /** @type {Configuration} */ (
 								await prepareOptions(
 									require(path.join(testDirectory, "webpack.config.js")),
 									{ testPath: outputDirectory }
@@ -168,6 +198,25 @@ const describeCases = (config) => {
 								if (!options.entry) options.entry = "./index.js";
 								if (!options.target) options.target = "async-node";
 								if (!options.output) options.output = {};
+								// the cross-chunk imports corpus run links every ES module output
+								if (
+									process.env.TEST_CROSS_CHUNK_IMPORTS &&
+									options.output.module &&
+									// only where concatenation runs: development leaves it off
+									(options.optimization.concatenateModules === undefined
+										? options.mode === "production"
+										: options.optimization.concatenateModules !== false)
+								) {
+									const concatenateModules =
+										typeof options.optimization.concatenateModules === "object"
+											? options.optimization.concatenateModules
+											: {};
+									// keep a case's own setting, e.g. "always" skipping the size check
+									options.optimization.concatenateModules = {
+										crossChunkImports: true,
+										...concatenateModules
+									};
+								}
 								// generated runtime runs in this Node.js process; avoid `?.` on
 								// Node < 14 (skip `ecmaVersion` cases asserting derived environment)
 								if (
@@ -215,7 +264,7 @@ const describeCases = (config) => {
 										cacheDirectory,
 										name:
 											options.cache && options.cache !== true
-												? /** @type {import("../../").FileCacheOptions} */ (
+												? /** @type {FileCacheOptions} */ (
 														options.cache
 													).name
 												: `config-${idx}`,
@@ -327,7 +376,7 @@ const describeCases = (config) => {
 						 * filesystem cache still stores the pack once idle, after the test is
 						 * over and at the same time as the next compiler on the same cache
 						 * directory, and one store then renames a file away from the other.
-						 * @param {import("../../").Compiler} compiler compiler that failed
+						 * @param {Compiler} compiler compiler that failed
 						 * @param {Error} err the fatal error
 						 * @param {(err?: Error) => void} done done callback
 						 */
@@ -341,8 +390,8 @@ const describeCases = (config) => {
 						/**
 						 * Runs the compiler, reporting a synchronous throw from a hook
 						 * (e.g. a `compilation` tap) to the callback like a failed run.
-						 * @param {import("../../").Compiler} compiler compiler
-						 * @param {(err: Error | null, stats?: import("../../").Stats) => void} callback run callback
+						 * @param {Compiler} compiler compiler
+						 * @param {(err: Error | null, stats?: Stats) => void} callback run callback
 						 * @returns {void}
 						 */
 						const runCompiler = (compiler, callback) => {
@@ -406,7 +455,7 @@ const describeCases = (config) => {
 										done();
 									});
 								});
-							}, testTimeout(60000));
+							}, compileTime(60000));
 
 							it(`${testName} should pre-compile to fill disk cache (2nd)`, (done) => {
 								rimraf.sync(outputDirectory);
@@ -427,7 +476,7 @@ const describeCases = (config) => {
 										);
 									}
 									const { modules, children, errorsCount } =
-										/** @type {import("../../").Stats} */ (stats).toJson({
+										/** @type {Stats} */ (stats).toJson({
 											all: false,
 											modules: true,
 											errorsCount: true
@@ -437,24 +486,24 @@ const describeCases = (config) => {
 											? children.reduce(
 													(all, { modules }) => [
 														...all,
-														.../** @type {import("../../").StatsModule[]} */ (
+														.../** @type {StatsModule[]} */ (
 															modules || []
 														)
 													],
-													/** @type {import("../../").StatsModule[]} */ (
+													/** @type {StatsModule[]} */ (
 														modules || []
 													)
 												)
 											: modules;
 										if (
-											/** @type {import("../../").StatsModule[]} */ (
+											/** @type {StatsModule[]} */ (
 												allModules
 											).some((m) => m.type !== "cached modules" && !m.cached)
 										) {
 											return done(
 												new Error(
 													`Some modules were not cached:\n${
-														/** @type {import("../../").Stats} */ (stats).toString(
+														/** @type {Stats} */ (stats).toString(
 															{
 																all: false,
 																modules: true,
@@ -504,7 +553,7 @@ const describeCases = (config) => {
 										done();
 									});
 								});
-							}, testTimeout(40000));
+							}, compileTime(40000));
 						}
 
 						it(`${testName} should compile`, (done) => {
@@ -514,7 +563,7 @@ const describeCases = (config) => {
 							const deprecationTracker = deprecationTracking.start();
 							const onCompiled = (
 								/** @type {Error | null} */ err,
-								/** @type {import("../../").Stats} */ stats
+								/** @type {Stats} */ stats
 							) => {
 								const deprecations = deprecationTracker();
 								// a build that ends after its test timed out finds the suite cleaned up
@@ -616,9 +665,9 @@ const describeCases = (config) => {
 								}
 
 								const children =
-									/** @type {{ stats?: import("../../").Stats[] }} */ (stats)
+									/** @type {{ stats?: Stats[] }} */ (stats)
 										.stats || [stats];
-								/** @type {import("../helpers/analyzableConformance").Subject[]} */
+								/** @type {AnalyzableConformanceSubject[]} */
 								const subjects = [];
 								/**
 								 * A child compiler emits its own assets, so the walk has to
@@ -731,7 +780,7 @@ const describeCases = (config) => {
 												}
 												onCompiled(
 													/** @type {Error | null} */ (error),
-													/** @type {import("../../").Stats} */ (stats)
+													/** @type {Stats} */ (stats)
 												);
 											});
 										});
@@ -745,7 +794,7 @@ const describeCases = (config) => {
 									/** @type {EXPECTED_ANY} */ (onCompiled)
 								);
 							}
-						}, testTimeout(30000));
+						}, compileTime(30000));
 
 						const {
 							it: _it,

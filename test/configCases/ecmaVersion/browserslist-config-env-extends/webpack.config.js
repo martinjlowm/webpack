@@ -2,7 +2,9 @@
 
 const path = require("path");
 
-/** @type {import("../../../../").Configuration} */
+/** @import { Configuration } from "../../../../" */
+
+/** @type {Configuration} */
 module.exports = {
 	target: `browserslist:${path.join(__dirname, ".browserslistrc")}:production`,
 	plugins: [
@@ -17,6 +19,8 @@ module.exports = {
 			  "deferImport": false,
 			  "destructuring": false,
 			  "document": true,
+			  "domAppendRemove": false,
+			  "domIterable": false,
 			  "dynamicImport": false,
 			  "dynamicImportInWorker": false,
 			  "forOf": false,
@@ -31,6 +35,7 @@ module.exports = {
 			  "modulePreload": false,
 			  "nodeBuiltinModuleGetter": false,
 			  "nodePrefixForCoreModules": false,
+			  "objectAssign": false,
 			  "optionalChaining": false,
 			  "sourceImport": false,
 			  "spread": false,

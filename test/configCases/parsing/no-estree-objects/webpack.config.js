@@ -2,12 +2,10 @@
 
 const webpack = require("../../../../");
 const BasicEvaluatedExpression = require("../../../../lib/javascript/BasicEvaluatedExpression");
-const {
-	_SyntaxTree: SyntaxTree
-} = require("../../../../lib/javascript/syntax-parser");
+const { SyntaxTree } = require("../../../../lib/javascript/syntax-parser");
 
-/** @typedef {import("../../../../").Compiler} Compiler */
-/** @typedef {import("../../../../").javascript.JavascriptParser} JavascriptParser */
+/** @import { Compiler, javascript, Configuration } from "../../../../" */
+/** @typedef {javascript.JavascriptParser} JavascriptParser */
 
 const PLUGIN_NAME = "no-estree-objects";
 
@@ -109,7 +107,7 @@ const noEstreeObjects = (compiler) => {
 	compiler.hooks.failed.tap(PLUGIN_NAME, restore);
 };
 
-/** @type {import("../../../../").Configuration} */
+/** @type {Configuration} */
 module.exports = {
 	mode: "development",
 	devtool: false,

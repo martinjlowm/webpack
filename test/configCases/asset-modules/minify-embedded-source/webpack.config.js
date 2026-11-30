@@ -2,7 +2,10 @@
 
 const { RawSource } = require("webpack-sources");
 
-/** @type {import("../../../../").Configuration} */
+/** @import { Configuration } from "../../../../" */
+/** @import { Compiler } from "../../../../types.d.ts" */
+
+/** @type {Configuration} */
 module.exports = {
 	target: "web",
 	module: {
@@ -14,7 +17,7 @@ module.exports = {
 	plugins: [
 		{
 			/**
-			 * @param {import("../../../../types").Compiler} compiler the compiler
+			 * @param {Compiler} compiler the compiler
 			 * @returns {void}
 			 */
 			apply(compiler) {
@@ -26,7 +29,11 @@ module.exports = {
 						(source, { type }) => {
 							if (type !== "svg") return source;
 							const text = /** @type {string} */ (source.source());
-							return new RawSource(text.replace(/\s+/g, " ").trim());
+							// Handed back Buffer-backed, as a tap may: the export must still be
+							// the text, not the Buffer.
+							return new RawSource(
+								Buffer.from(text.replace(/\s+/g, " ").trim())
+							);
 						}
 					);
 					compilation.hooks.embeddedSourceHash.tap("Minify", (_m, hash) =>

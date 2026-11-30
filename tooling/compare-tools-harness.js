@@ -1,5 +1,5 @@
 /*
-	MIT License http://www.opensource.org/licenses/mit-license.php
+	MIT License https://www.opensource.org/licenses/mit-license.php
 	Author sheo13666q @sheo13666q
 */
 
@@ -35,7 +35,7 @@ const {
 	thrownText
 } = require("../test/helpers/syntaxInvariants/relations");
 
-/** @typedef {import("../test/helpers/syntaxInvariants/relations").Report} Report */
+/** @import { Report } from "../test/helpers/syntaxInvariants/relations.js" */
 
 const ROOT = path.resolve(__dirname, "..");
 
@@ -63,10 +63,10 @@ const log = (message) => {
  * @returns {Promise<boolean>} whether it exists
  */
 const exists = (file) =>
-	fs.promises.access(file).then(
-		() => true,
-		() => false
-	);
+	fs.promises
+		.access(file)
+		.then(() => true)
+		.catch(() => false);
 
 /**
  * @param {string} command executable
@@ -544,7 +544,9 @@ const measureInWorker = (
 			timedOut = true;
 			child.kill();
 		}, budget);
-		child.stdout.on("data", (chunk) => chunks.push(chunk));
+		child.stdout.on("data", (chunk) => {
+			chunks.push(chunk);
+		});
 		child.on("error", reject);
 		child.on("close", (code) => {
 			clearTimeout(timer);
@@ -1044,8 +1046,12 @@ const wantedExpectations = (expected, labels, presets) => {
 				? wantedRespelling(entry.relation.slice(RESPELLING.length))
 				: wantedRelation(entry.relation)) &&
 			labels.some((label) => _names(entry, label)) &&
-			(entry.presets === undefined ||
-				entry.presets.some((preset) => presets.includes(preset)))
+			// `behavior` renders the first preset's print alone, or none at all.
+			(entry.relation === "behavior"
+				? presets.length > 0 &&
+					(entry.presets === undefined || entry.presets.includes(presets[0]))
+				: entry.presets === undefined ||
+					entry.presets.some((preset) => presets.includes(preset)))
 	);
 };
 
@@ -1117,9 +1123,14 @@ const findingGroups = (expected = []) => {
 					if (matched.has(entry)) out(`    ${entry.relation}: ${entry.why}\n`);
 				}
 			}
-			// An entry matching nothing is the divergence it named being gone: the
-			// list has to lose it, or it stops saying anything true.
-			const stale = expected.filter((entry) => !matched.has(entry));
+			// An entry matching nothing is the divergence it named being gone, except
+			// one naming no fixture on a run `FIXTURE` narrows: it answers for the
+			// whole corpus. Otherwise the list loses it, or it stops saying anything true.
+			const narrowed = Boolean(process.env.FIXTURE);
+			const stale = expected.filter(
+				(entry) =>
+					!matched.has(entry) && !(narrowed && entry.source === undefined)
+			);
 			if (stale.length !== 0) {
 				out(`\nstale — ${stale.length} expectation(s) matched nothing\n`);
 				for (const entry of stale) {
@@ -1221,11 +1232,59 @@ const sweepExitCode = (found, missing, argv) =>
 		? 1
 		: 0;
 
+/**
+ * The `behavior` relation over a corpus: each source within the invariants'
+ * budget is printed under one preset and rendered beside its print in the
+ * pinned Chrome, by the runner the fixtures use (`syntaxInvariants/behavior.js`).
+ * @param {object} input what to render
+ * @param {"css" | "html" | "xml"} input.lang what the sources are
+ * @param {readonly [string, string][]} input.corpus `[label, source]` pairs
+ * @param {(source: string) => string | null} input.print the preset's printer, null where the source does not print
+ * @param {string} input.preset the preset's name, for the findings
+ * @param {{ add: (report: Report, preset: string, label: string) => void }} input.groups where findings go
+ * @returns {Promise<void>} resolves once every source is rendered and the browser closed
+ */
+const behaviorSweep = async ({ lang, corpus, print, preset, groups }) => {
+	const { INVARIANT_BUDGET } = require("../test/helpers/fixture");
+	const {
+		renderBehavior
+	} = require("../test/helpers/syntaxInvariants/behavior");
+
+	const renders = renderBehavior(lang);
+	const started = Date.now();
+	let rendered = 0;
+	let skipped = 0;
+	try {
+		for (const [label, source] of corpus) {
+			// The runner answers nothing past the budget, so it is not printed.
+			if (source.length > INVARIANT_BUDGET) {
+				skipped++;
+				continue;
+			}
+			const printed = print(source);
+			const reports =
+				printed === null ? null : await renders.difference(source, printed);
+			if (reports === null) {
+				skipped++;
+				continue;
+			}
+			rendered++;
+			for (const report of reports) groups.add(report, preset, label);
+		}
+	} finally {
+		await renders.close();
+	}
+	log(
+		`rendered ${rendered} sources beside their print under ${preset} (${skipped} past the budget or not drawn) in ${((Date.now() - started) / 1000).toFixed(1)} s …`
+	);
+};
+
 module.exports = {
 	STAGES,
 	TreeEvents,
 	agreement,
 	agreementInvariant,
+	behaviorSweep,
 	collectFiles,
 	compress,
 	cutsAt,

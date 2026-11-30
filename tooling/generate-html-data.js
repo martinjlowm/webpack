@@ -1,12 +1,12 @@
 /*
-	MIT License http://www.opensource.org/licenses/mit-license.php
+	MIT License https://www.opensource.org/licenses/mit-license.php
 	Author sheo13666q @sheo13666q
 */
 
 "use strict";
 
 // Generate every table the HTML parser and minifier look a name up in:
-// `lib/html/data.js`, and the entity region inside `lib/html/syntax-parser.js`.
+// `lib/html/data.js`, and the entity region inside `lib/html/syntax-tokenizer.js`.
 //
 //   node tooling/generate-html-data.js --write
 //
@@ -21,7 +21,61 @@ const { toJsStringLiteral } = require("../lib/util/identifier");
 const { toLatin1Source } = require("./latin1-source");
 
 const TARGET = path.resolve(__dirname, "../lib/html/data.js");
-const SYNTAX_TARGET = path.resolve(__dirname, "../lib/html/syntax-parser.js");
+
+/**
+ * Read each inherited presentation property's initial value from `mdn-data`,
+ * adding the spellings that equal it.
+ * @returns {[string, string][]} each property and the spellings of its initial value
+ */
+const svgInheritedInitialValues = () => {
+	/** @type {Record<string, { initial: string | string[], inherited: boolean }>} */
+	const properties = require("mdn-data/css/properties.json");
+
+	/** @type {Record<string, string>} */
+	const supplement = {
+		// mdn-data reads `stroke` as a shorthand of its longhands; the SVG paint's
+		// initial value is `none` (SVG 2, §13.6).
+		stroke: "none",
+		// Every spelling of black, and `normal` as its numeric weight (CSS Fonts 4).
+		fill: "#000 #000000",
+		"font-weight": "400",
+		// A unitless length is in user units, which are CSS pixels.
+		"stroke-width": "1"
+	};
+	return [
+		"fill",
+		"fill-opacity",
+		"fill-rule",
+		"clip-rule",
+		"stroke",
+		"stroke-opacity",
+		"stroke-width",
+		"stroke-linecap",
+		"stroke-linejoin",
+		"stroke-miterlimit",
+		"stroke-dasharray",
+		"stroke-dashoffset",
+		"marker-start",
+		"marker-mid",
+		"marker-end",
+		"visibility",
+		"text-anchor",
+		"font-style",
+		"font-variant",
+		"font-weight"
+	].map((name) => {
+		const property = properties[name];
+		if (!property || property.inherited !== true) {
+			throw new Error(`${name} is no inherited property in mdn-data`);
+		}
+		const initial = name === "stroke" ? "" : String(property.initial);
+		return [name, [initial, supplement[name] || ""].filter(Boolean).join(" ")];
+	});
+};
+const SYNTAX_TARGET = path.resolve(
+	__dirname,
+	"../lib/html/syntax-tokenizer.js"
+);
 // Vendored because the table is frozen — the spec says it "will not be expanded
 // or changed in the future" — and no package carries it faithfully: the ones
 // that exist drop the semicolon, losing the 106 names that match without one.
@@ -228,10 +282,9 @@ const fetchUrl = (url) =>
 					const status = /** @type {number} */ (res.statusCode);
 					if (status >= 301 && status <= 308 && res.headers.location) {
 						res.resume();
-						return fetchUrl(new URL(res.headers.location, url).toString()).then(
-							resolve,
-							reject
-						);
+						return fetchUrl(new URL(res.headers.location, url).href)
+							.then(resolve)
+							.catch(reject);
 					}
 					if (status !== 200) {
 						res.resume();
@@ -239,7 +292,9 @@ const fetchUrl = (url) =>
 					}
 					/** @type {Buffer[]} */
 					const chunks = [];
-					res.on("data", (/** @type {Buffer} */ chunk) => chunks.push(chunk));
+					res.on("data", (/** @type {Buffer} */ chunk) => {
+						chunks.push(chunk);
+					});
 					res.on("end", () => resolve(Buffer.concat(chunks).toString("utf8")));
 					res.on("error", reject);
 				}
@@ -399,6 +454,11 @@ const SRCSET_ATTRIBUTES = ["srcset", "imagesrcset"];
 
 const COMMA_LIST_ATTRIBUTES = ["accept", "coords", "sizes"];
 
+// Only the elements whose `referrerPolicy` reflects "limited to only known
+// values" get these; elsewhere the attribute is an unknown one kept as written.
+const REFERRER_POLICY_KEYWORDS =
+	"no-referrer no-referrer-when-downgrade same-origin origin strict-origin origin-when-cross-origin strict-origin-when-cross-origin unsafe-url";
+
 // Everything the IDL cannot state, each with why. The generator asserts that no
 // entry here is also derivable, so one becoming so is a signal to delete it.
 const SUPPLEMENT = {
@@ -490,7 +550,7 @@ const domTokenLists = [
 	...new Set([...Object.keys(reflect.tokenList), ...SUPPLEMENT.domTokenList])
 ].sort();
 for (const name of domTokenLists) {
-	if (!tokenLists.some(([listName]) => listName === name)) {
+	if (tokenLists.every(([listName]) => listName !== name)) {
 		throw new Error(`domTokenList.${name} is not a token list at all`);
 	}
 }
@@ -526,8 +586,392 @@ const IMPLIED_END_TAG_ELEMENTS = [
 	"rtc"
 ];
 
+// Every element an SVG specification defines, from webref's SVG element lists;
+// any other name in the SVG namespace renders nothing, nor does its content.
+// webref leaves out SVG 1.1 fonts, `tref`, `cursor` and Tiny's `discard`, which some engines still run.
+/** @type {string[]} */
+const SVG_SPEC_ELEMENT_NAMES = [];
+for (const file of [
+	"SVG11",
+	"SVG2",
+	"css-masking-1",
+	"filter-effects-1",
+	"svg-animations",
+	"svg-paths"
+]) {
+	for (const element of /** @type {{ elements: { name: string }[] }} */ (
+		JSON.parse(
+			fs.readFileSync(webref("@webref/elements", `${file}.json`), "utf8")
+		)
+	).elements) {
+		SVG_SPEC_ELEMENT_NAMES.push(element.name);
+	}
+}
+const SVG_ELEMENT_NAMES = [
+	...new Set([
+		...SVG_SPEC_ELEMENT_NAMES,
+		"altGlyph",
+		"altGlyphDef",
+		"altGlyphItem",
+		"color-profile",
+		"cursor",
+		"discard",
+		"font",
+		"font-face",
+		"font-face-format",
+		"font-face-name",
+		"font-face-src",
+		"font-face-uri",
+		"glyph",
+		"glyphRef",
+		"hkern",
+		"missing-glyph",
+		"tref",
+		"vkern"
+	])
+].sort();
+
 /** @type {ParserTable[]} */
 const PARSER_TABLES = [
+	// WHY: the unprefixed attributes the SVG 1.1, SVG 2 and Tiny 1.2 attribute indexes,
+	// Filter Effects, CSS Masking, SVG Animations and HTML's globals name; prose
+	// tables, since webref's IDL names many differently. `aria-`, `data-` and `on` go by prefix.
+	[
+		"SVG_ATTRIBUTES",
+		"set",
+		"Unprefixed attributes an SVG, ARIA or animation specification defines on SVG elements.",
+		[
+			"accent-height",
+			"accumulate",
+			"additive",
+			"alignment-baseline",
+			"alphabetic",
+			"amplitude",
+			"arabic-form",
+			"ascent",
+			"attributeName",
+			"attributeType",
+			"audio-level",
+			"autofocus",
+			"azimuth",
+			"baseFrequency",
+			"baseline-shift",
+			"baseProfile",
+			"bbox",
+			"begin",
+			"bias",
+			"buffered-rendering",
+			"by",
+			"calcMode",
+			"cap-height",
+			"class",
+			"clip",
+			"clip-path",
+			"clip-rule",
+			"clipPathUnits",
+			"color",
+			"color-interpolation",
+			"color-interpolation-filters",
+			"color-profile",
+			"color-rendering",
+			"contentScriptType",
+			"contentStyleType",
+			"crossorigin",
+			"cursor",
+			"cx",
+			"cy",
+			"d",
+			"decoding",
+			"defaultAction",
+			"descent",
+			"diffuseConstant",
+			"direction",
+			"display",
+			"display-align",
+			"divisor",
+			"dominant-baseline",
+			"download",
+			"dur",
+			"dx",
+			"dy",
+			"edgeMode",
+			"editable",
+			"elevation",
+			"enable-background",
+			"end",
+			"event",
+			"exponent",
+			"exportparts",
+			"externalResourcesRequired",
+			"fetchpriority",
+			"fill",
+			"fill-opacity",
+			"fill-rule",
+			"filter",
+			"filterRes",
+			"filterUnits",
+			"flood-color",
+			"flood-opacity",
+			"focusable",
+			"font",
+			"font-family",
+			"font-feature-settings",
+			"font-kerning",
+			"font-size",
+			"font-size-adjust",
+			"font-stretch",
+			"font-style",
+			"font-variant",
+			"font-variant-caps",
+			"font-variant-east-asian",
+			"font-variant-ligatures",
+			"font-variant-numeric",
+			"font-variant-position",
+			"font-weight",
+			"format",
+			"fr",
+			"from",
+			"fx",
+			"fy",
+			"g1",
+			"g2",
+			"glyph-name",
+			"glyph-orientation-horizontal",
+			"glyph-orientation-vertical",
+			"glyphRef",
+			"gradientTransform",
+			"gradientUnits",
+			"handler",
+			"hanging",
+			"height",
+			"horiz-adv-x",
+			"horiz-origin-x",
+			"horiz-origin-y",
+			"href",
+			"hreflang",
+			"id",
+			"ideographic",
+			"image-rendering",
+			"in",
+			"in2",
+			"inert",
+			"initialVisibility",
+			"inline-size",
+			"intercept",
+			"is",
+			"isolation",
+			"k",
+			"k1",
+			"k2",
+			"k3",
+			"k4",
+			"kernelMatrix",
+			"kernelUnitLength",
+			"kerning",
+			"keyPoints",
+			"keySplines",
+			"keyTimes",
+			"lang",
+			"lengthAdjust",
+			"letter-spacing",
+			"lighting-color",
+			"limitingConeAngle",
+			"line-increment",
+			"local",
+			"marker-end",
+			"marker-mid",
+			"marker-start",
+			"markerHeight",
+			"markerUnits",
+			"markerWidth",
+			"mask",
+			"mask-type",
+			"maskContentUnits",
+			"maskUnits",
+			"mathematical",
+			"max",
+			"media",
+			"mediaCharacterEncoding",
+			"mediaContentEncodings",
+			"mediaSize",
+			"mediaTime",
+			"method",
+			"min",
+			"mix-blend-mode",
+			"mode",
+			"name",
+			"nav-down",
+			"nav-down-left",
+			"nav-down-right",
+			"nav-left",
+			"nav-next",
+			"nav-prev",
+			"nav-right",
+			"nav-up",
+			"nav-up-left",
+			"nav-up-right",
+			"nonce",
+			"numOctaves",
+			"observer",
+			"offset",
+			"opacity",
+			"operator",
+			"order",
+			"orient",
+			"orientation",
+			"origin",
+			"overflow",
+			"overlay",
+			"overline-position",
+			"overline-thickness",
+			"paint-order",
+			"panose-1",
+			"part",
+			"path",
+			"pathLength",
+			"patternContentUnits",
+			"patternTransform",
+			"patternUnits",
+			"phase",
+			"ping",
+			"playbackOrder",
+			"pointer-events",
+			"points",
+			"pointsAtX",
+			"pointsAtY",
+			"pointsAtZ",
+			"preserveAlpha",
+			"preserveAspectRatio",
+			"primitiveUnits",
+			"propagation",
+			"r",
+			"radius",
+			"referrerpolicy",
+			"refX",
+			"refY",
+			"rel",
+			"rendering-intent",
+			"repeatCount",
+			"repeatDur",
+			"requiredExtensions",
+			"requiredFeatures",
+			"requiredFonts",
+			"requiredFormats",
+			"restart",
+			"result",
+			"role",
+			"rotate",
+			"rx",
+			"ry",
+			"scale",
+			"seed",
+			"shape-image-threshold",
+			"shape-inside",
+			"shape-margin",
+			"shape-padding",
+			"shape-rendering",
+			"shape-subtract",
+			"side",
+			"slope",
+			"slot",
+			"snapshotTime",
+			"solid-color",
+			"solid-opacity",
+			"spacing",
+			"specularConstant",
+			"specularExponent",
+			"spreadMethod",
+			"startOffset",
+			"stdDeviation",
+			"stemh",
+			"stemv",
+			"stitchTiles",
+			"stop-color",
+			"stop-opacity",
+			"strikethrough-position",
+			"strikethrough-thickness",
+			"string",
+			"stroke",
+			"stroke-dasharray",
+			"stroke-dashoffset",
+			"stroke-linecap",
+			"stroke-linejoin",
+			"stroke-miterlimit",
+			"stroke-opacity",
+			"stroke-width",
+			"style",
+			"surfaceScale",
+			"syncBehavior",
+			"syncBehaviorDefault",
+			"syncMaster",
+			"syncTolerance",
+			"syncToleranceDefault",
+			"systemLanguage",
+			"tabindex",
+			"tableValues",
+			"target",
+			"targetX",
+			"targetY",
+			"text-anchor",
+			"text-decoration",
+			"text-overflow",
+			"text-rendering",
+			"textLength",
+			"timelineBegin",
+			"title",
+			"to",
+			"transform",
+			"transform-box",
+			"transform-origin",
+			"transformBehavior",
+			"type",
+			"u1",
+			"u2",
+			"underline-position",
+			"underline-thickness",
+			"unicode",
+			"unicode-bidi",
+			"unicode-range",
+			"units-per-em",
+			"v-alphabetic",
+			"v-hanging",
+			"v-ideographic",
+			"v-mathematical",
+			"values",
+			"vector-effect",
+			"version",
+			"vert-adv-y",
+			"vert-origin-x",
+			"vert-origin-y",
+			"viewBox",
+			"viewport-fill",
+			"viewport-fill-opacity",
+			"viewTarget",
+			"visibility",
+			"white-space",
+			"width",
+			"widths",
+			"word-spacing",
+			"writing-mode",
+			"x",
+			"x-height",
+			"x1",
+			"x2",
+			"xChannelSelector",
+			"y",
+			"y1",
+			"y2",
+			"yChannelSelector",
+			"z",
+			"zoomAndPan"
+		]
+	],
+	[
+		"SVG_ELEMENTS",
+		"set",
+		"Elements an SVG specification defines; another SVG-namespace element renders nothing.",
+		SVG_ELEMENT_NAMES
+	],
 	[
 		"SVG_COLOR_ATTRIBUTES",
 		"set",
@@ -630,6 +1074,101 @@ const PARSER_TABLES = [
 		["g", "path", "rect", "circle", "ellipse", "line", "polyline", "polygon"]
 	],
 	[
+		"XML_ID_LIST_ATTRIBUTES",
+		"set",
+		"Attributes holding space-separated element IDs, which renaming an ID rewrites.",
+		[
+			"aria-activedescendant",
+			"aria-controls",
+			"aria-describedby",
+			"aria-details",
+			"aria-errormessage",
+			"aria-flowto",
+			"aria-labelledby",
+			"aria-owns",
+			"for",
+			"form",
+			"headers",
+			"itemref",
+			"list",
+			"popovertarget",
+			"commandfor",
+			"anchor"
+		]
+	],
+	[
+		"SVG_HIDDEN_ELEMENT_TARGETS",
+		"set",
+		"Rendered SVG elements that `display: none` or zero opacity hides together with their content.",
+		[
+			"a",
+			"circle",
+			"ellipse",
+			"foreignObject",
+			"g",
+			"image",
+			"line",
+			"path",
+			"polygon",
+			"polyline",
+			"rect",
+			"svg",
+			"text",
+			"tref",
+			"use"
+		]
+	],
+	[
+		"SVG_INHERITED_INITIAL_VALUES",
+		"object",
+		"Inherited presentation attributes and the spellings of their initial values, which an element no ancestor sets takes anyway.",
+		svgInheritedInitialValues()
+	],
+	[
+		"SVG_GEOMETRY_ELEMENTS",
+		"set",
+		"SVG geometry elements, a path and the basic shapes, which paint only their own fill and stroke.",
+		["circle", "ellipse", "line", "path", "polygon", "polyline", "rect"]
+	],
+	[
+		"SVG_EMPTY_DRAWING_CONTAINERS",
+		"set",
+		"Containers a use can name that draw nothing while they hold no elements.",
+		["defs", "g", "svg", "symbol"]
+	],
+	[
+		"SVG_TRANSFORM_FOLD_TARGETS",
+		"set",
+		"Elements that take a `transform` attribute in SVG 1.1 too, so a group's can move onto one.",
+		[
+			"a",
+			"circle",
+			"ellipse",
+			"g",
+			"image",
+			"line",
+			"path",
+			"polygon",
+			"polyline",
+			"rect",
+			"text",
+			"use"
+		]
+	],
+	[
+		"SVG_GROUP_INERT_ATTRIBUTES",
+		"set",
+		"Non-inherited presentation attributes that apply to no group, so one on a g paints nothing.",
+		[
+			"vector-effect",
+			"stop-color",
+			"stop-opacity",
+			"flood-color",
+			"flood-opacity",
+			"lighting-color"
+		]
+	],
+	[
 		"SVG_UNUSED_DEFINITION_CONTENT",
 		"set",
 		"Known non-textual SVG content removable from an unnamed, unreferenced definition.",
@@ -649,7 +1188,10 @@ const PARSER_TABLES = [
 			"marker",
 			"mask",
 			"clipPath",
-			"symbol"
+			"solidColor",
+			"symbol",
+			"a",
+			"use"
 		]
 	],
 	[
@@ -663,7 +1205,8 @@ const PARSER_TABLES = [
 			"marker",
 			"mask",
 			"clipPath",
-			"symbol"
+			"symbol",
+			"solidColor"
 		]
 	],
 	[
@@ -866,10 +1409,11 @@ const PARSER_TABLES = [
 	[
 		"SVG_WHITESPACE_CONTAINERS",
 		"set",
-		"SVG containers with no rendered character data. Text, descriptive, foreign and unknown elements remain opaque to whitespace cleanup.",
+		"SVG containers with no rendered character data; a link counts only where its parent does, so not inside text. Text, descriptive, foreign and unknown elements remain opaque to whitespace cleanup.",
 		[
 			"svg",
 			"g",
+			"a",
 			"defs",
 			"symbol",
 			"clipPath",
@@ -885,6 +1429,7 @@ const PARSER_TABLES = [
 		"SVG_EDITOR_NAMESPACES",
 		"set",
 		"Editor-specific SVG data namespaces, not described by webref. Generic RDF and licensing vocabularies are not editor data.",
+		/* eslint-disable unicorn/prefer-https -- These are literal namespace identifiers. */
 		[
 			"http://www.inkscape.org/namespaces/inkscape",
 			"http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd",
@@ -897,6 +1442,7 @@ const PARSER_TABLES = [
 			"http://www.bohemiancoding.com/sketch/ns",
 			"http://www.figma.com/figma/ns"
 		]
+		/* eslint-enable unicorn/prefer-https */
 	],
 	[
 		"VOID",
@@ -1236,6 +1782,7 @@ const PARSER_TABLES = [
 			"th",
 			"marquee",
 			"object",
+			"select",
 			"template"
 		]
 	],
@@ -1844,6 +2391,31 @@ const PARSER_TABLES = [
 			"xmp"
 		]
 	],
+	// WHY: §15.3.1 "Hidden elements" gives these `display: none`, read from the
+	// rendering section's stylesheet like the set above; a hidden element lays out
+	// nothing, so it neither ends nor starts a line of inline content.
+	[
+		"HIDDEN_ELEMENTS",
+		"set",
+		"Elements §15.3.1 gives `display: none` whatever their attributes, so none of them lays out a box.",
+		[
+			"area",
+			"base",
+			"basefont",
+			"datalist",
+			"head",
+			"link",
+			"meta",
+			"noembed",
+			"noframes",
+			"param",
+			"rp",
+			"script",
+			"style",
+			"template",
+			"title"
+		]
+	],
 	// WHY: The enumerated attributes, each with the keywords the spec gives it. Spec
 	// prose: nothing in the IDL marks an attribute as enumerated, and no dataset
 	// states a keyword set, so this is written out — but only a value that *is*
@@ -1871,13 +2443,11 @@ const PARSER_TABLES = [
 			["* hidden", "hidden until-found"],
 			["* inputmode", "none text tel url email numeric decimal search"],
 			["* popover", "auto manual hint"],
-			[
-				"* referrerpolicy",
-				"no-referrer no-referrer-when-downgrade same-origin origin strict-origin origin-when-cross-origin strict-origin-when-cross-origin unsafe-url"
-			],
 			["* spellcheck", "true false"],
 			["* translate", "yes no"],
 			["* writingsuggestions", "true false"],
+			["a referrerpolicy", REFERRER_POLICY_KEYWORDS],
+			["area referrerpolicy", REFERRER_POLICY_KEYWORDS],
 			["audio crossorigin", "anonymous use-credentials"],
 			["audio preload", "none metadata auto"],
 			[
@@ -1895,10 +2465,12 @@ const PARSER_TABLES = [
 			],
 			["form method", "get post dialog"],
 			["iframe loading", "lazy eager"],
+			["iframe referrerpolicy", REFERRER_POLICY_KEYWORDS],
 			["img crossorigin", "anonymous use-credentials"],
 			["img decoding", "sync async auto"],
 			["img fetchpriority", "high low auto"],
 			["img loading", "lazy eager"],
+			["img referrerpolicy", REFERRER_POLICY_KEYWORDS],
 			[
 				"input formenctype",
 				"application/x-www-form-urlencoded multipart/form-data text/plain"
@@ -1911,8 +2483,10 @@ const PARSER_TABLES = [
 			],
 			["link crossorigin", "anonymous use-credentials"],
 			["link fetchpriority", "high low auto"],
+			["link referrerpolicy", REFERRER_POLICY_KEYWORDS],
 			["script crossorigin", "anonymous use-credentials"],
 			["script fetchpriority", "high low auto"],
+			["script referrerpolicy", REFERRER_POLICY_KEYWORDS],
 			["td scope", "row col rowgroup colgroup"],
 			["template shadowrootmode", "open closed"],
 			["th scope", "row col rowgroup colgroup"],
@@ -2296,7 +2870,7 @@ const parserTable = ([name, kind, doc, items]) => {
 						: kind === "array"
 							? "string[]"
 							: "Record<string, string>";
-	return `/**\n * ${doc}\n * @type {${type}}\n */\nconst ${name} = ${value};\n`;
+	return `/**\n * ${doc}\n * @type {${type}}\n */\n${name === "SVG_EDITOR_NAMESPACES" ? "/* eslint-disable unicorn/prefer-https -- These are literal namespace identifiers. */\n" : ""}const ${name} = ${value};\n${name === "SVG_EDITOR_NAMESPACES" ? "/* eslint-enable unicorn/prefer-https */\n" : ""}`;
 };
 
 // WHY: The §13.1.2.4 optional-tag conditions and the value grammars below are prose
@@ -2333,7 +2907,7 @@ const EXPORT_NAMES = [
 ].sort();
 
 const source = `/*
-	MIT License http://www.opensource.org/licenses/mit-license.php
+	MIT License https://www.opensource.org/licenses/mit-license.php
 	Author sheo13666q @sheo13666q
 */
 
@@ -2537,7 +3111,10 @@ const REGION_REGEXP =
  */
 const entityLiteral = (map) =>
 	`{${Object.keys(map)
-		.map((name) => `${toJsStringLiteral(name)}:${toJsStringLiteral(map[name])}`)
+		.map(
+			(name) =>
+				`${toJsStringLiteral(name)}:${toJsStringLiteral(map[name]).replace(/\u00A0/g, "\\u{A0}")}`
+		)
 		.join(",")}}`;
 
 /**
@@ -2643,7 +3220,7 @@ const main = async () => {
 		settle(
 			SYNTAX_TARGET,
 			nextSyntax,
-			"lib/html/syntax-parser.js entities",
+			"lib/html/syntax-tokenizer.js entities",
 			`${Object.keys(entities).length} entities`
 		)
 	];

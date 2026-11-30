@@ -1,0 +1,26 @@
+[
+	{
+		"relation": "respelling quote-double",
+		"contains": "    <aaaaa a=\"`\">  ->  <aaaaa a=\"`\"></aaaaa>",
+		"presets": [
+			"default"
+		],
+		"why": "an unquoted value holding a backtick is a parse error the printer writes back as authored, as `coverage-state-machine-branches-reads-an-unquoted-attribute-value-as-one-run-bet` files, so each quoted spelling prints two bytes longer"
+	},
+	{
+		"relation": "respelling quote-single",
+		"contains": "    <aaaaa a='`'>  ->  <aaaaa a='`'></aaaaa>",
+		"presets": [
+			"default"
+		],
+		"why": "an unquoted value holding a backtick is a parse error the printer writes back as authored, as `coverage-state-machine-branches-reads-an-unquoted-attribute-value-as-one-run-bet` files, so each quoted spelling prints two bytes longer"
+	},
+	{
+		"relation": "respelling references",
+		"contains": "    <aaaaa a=\"&#x60;\">  ->  <aaaaa a=\"`\"></aaaaa>",
+		"presets": [
+			"default"
+		],
+		"why": "an unquoted value holding a backtick is a parse error the printer writes back as authored, as `coverage-state-machine-branches-reads-an-unquoted-attribute-value-as-one-run-bet` files, so each quoted spelling prints two bytes longer"
+	}
+]

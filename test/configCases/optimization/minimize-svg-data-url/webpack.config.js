@@ -1,6 +1,8 @@
 "use strict";
 
-/** @type {(name: string, options: import("../../../../").Configuration) => import("../../../../").Configuration} */
+/** @import { Configuration } from "../../../../" */
+
+/** @type {(name: string, options: Configuration) => Configuration} */
 const config = (name, options) => ({
 	target: "web",
 	mode: "production",
@@ -27,5 +29,9 @@ module.exports = [
 	// The XML minimizer futureDefaults turns on minifies them.
 	config("future", {}),
 	// Turned off, they are left as written.
-	config("disabled", { optimization: { minimizeOptions: { xml: false } } })
+	config("disabled", { optimization: { minimizeOptions: { xml: false } } }),
+	// Their comments follow `minimize.xml.comments`, as a `.svg` asset's do.
+	config("comments", {
+		optimization: { minimizeOptions: { xml: { comments: "all" } } }
+	})
 ];

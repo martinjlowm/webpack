@@ -2,8 +2,11 @@
 
 const MinimizerPlugin = require("minimizer-webpack-plugin");
 const cssMinify = require("../../../../../lib/css/cssMinify");
+const jsMinify = require("../../../../../lib/javascript/jsMinify");
 
-/** @type {import("../../../../../").Configuration} */
+/** @import { Configuration } from "../../../../../" */
+
+/** @type {Configuration} */
 module.exports = {
 	target: "web",
 	mode: "production",
@@ -28,7 +31,7 @@ module.exports = {
 					new MinimizerPlugin({
 						extractComments: false,
 						test: /\.(?:[cm]?js|css)(\?.*)?$/i,
-						minify: [MinimizerPlugin.terserMinify, cssMinify],
+						minify: [jsMinify, cssMinify],
 						minimizerOptions: [{ compress: { passes: 2 } }, {}]
 					}).apply(/** @type {EXPECTED_ANY} */ (compiler));
 				}

@@ -7,7 +7,7 @@ const { namedRenderer } = require("./embeddedRenderers");
 
 const FIXTURES = path.join(__dirname, "..", "fixtures");
 
-/** @typedef {"css" | "html" | "javascript" | "xml"} FixtureLanguage */
+/** @typedef {"css" | "html" | "javascript" | "json" | "typescript" | "xml"} FixtureLanguage */
 
 /** @type {Map<string, string>} */
 const cache = new Map();
@@ -24,13 +24,18 @@ const generated = new Set();
  * @returns {string} the file name its inputs are kept under
  */
 const indexFile = (lang) =>
-	lang === "javascript" ? "index.js" : `index.${lang}`;
+	lang === "javascript"
+		? "index.js"
+		: lang === "typescript"
+			? "index.ts"
+			: `index.${lang}`;
 
 /**
  * What a fixture directory's `fixture.js` exports, for what JSON cannot hold:
- * `source()` makes the input, and any other export is a value the fixture's
- * JSON names as `{ "fixture": "<export>" }`.
- * @typedef {{ source?: () => string, [name: string]: unknown }} FixtureCode
+ * `source()` makes the input, `source(n)` where it declares the parameter the
+ * input at size `n`, and any other export is a value the fixture's JSON names
+ * as `{ "fixture": "<export>" }`.
+ * @typedef {{ source?: (n?: number) => string, [name: string]: unknown }} FixtureCode
  */
 
 /**
@@ -334,8 +339,22 @@ const snapshotOfPieces = (source, writeAll) => {
  * @property {PrintOptionSet[]} options the option sets it is printed under, minifying with the defaults first
  * @property {PrintOptionSet[]} behavior those of them whose print runs against the source and must do what it does
  * @property {ParseRun[]} parses the calls its `parse.json` asks for
- * @property {KnownDifference[]} expected what its `expected.json` lets it break
+ * @property {KnownDifference[]} expected what its `expected.json` lets it break, but for `scaling` and `BROWSER_RELATIONS`
+ * @property {((n?: number) => string) | undefined} sized its `fixture.js` `source(n)`, where that declares the size it builds the input at
+ * @property {KnownDifference[]} expectedScaling what its `expected.json` lets the `scaling` relation report
+ * @property {KnownDifference[]} expectedBrowser what its `expected.json` lets `syntax-fuzz.spectest.js` find in a browser
  */
+
+// The relations only a browser can break, held by `syntax-fuzz.spectest.js`:
+// a print's computed styles, render and DOM facets, a beautified sheet's
+// CSSOM, and the parser's tree against the browser's.
+const BROWSER_RELATIONS = new Set([
+	"styles",
+	"renders",
+	"facets",
+	"cssom",
+	"dom"
+]);
 
 /**
  * @param {string} file a JSON file
@@ -348,13 +367,16 @@ const readList = (file) =>
  * Every fixture of a language with what the runner asks of it. Its
  * `options.json` lists option sets to print it under as well; a JavaScript one
  * marked `"behavior": true` (marker left out of what the printer gets) also
- * runs, and a mark in another language throws.
+ * runs, a CSS, HTML or SVG one also renders, and a mark in another language
+ * throws.
  * A print set names a renderer and a RegExp in JSON (see `printOptions`), and
  * `print`, `visit`, `minimizer` and `check` in one are read by `readPrint`;
  * `parse.json` lists `ParseRun`s, each read by `readRun`. A `fixture.js`
  * beside them (CommonJS, Node 10 syntax) holds what JSON cannot:
  * - `source()` returns the input, in place of `index.<ext>`; each snapshot
  *   entry longer than two excerpts becomes its length, a digest and both ends.
+ *   One declaring a parameter, `source(n)`, builds it at size `n` too, which
+ *   `scalingFindings` (`syntaxInvariants/index.js`) holds to the `scaling` relation.
  *   An input past `INVARIANT_BUDGET` (`syntaxInvariants/index.js`) skips the
  *   cuts, respellings and every preset but the first; one deeper than the
  *   stack snapshots `OVERFLOW` where a stage runs out and holds no relation.
@@ -392,8 +414,15 @@ const fixtures = (lang) => {
 			name
 		)) {
 			const key = JSON.stringify(one);
-			// Only JavaScript runs: a mark elsewhere would hold nothing.
-			if (runs !== undefined && lang !== "javascript") {
+			// JavaScript runs in Node.js, CSS, HTML and SVG render in a browser: a
+			// mark elsewhere would hold nothing.
+			if (
+				runs !== undefined &&
+				lang !== "javascript" &&
+				lang !== "css" &&
+				lang !== "html" &&
+				lang !== "xml"
+			) {
 				throw new Error(
 					`${name}: "behavior" runs a print, and ${lang} has no runtime`
 				);
@@ -403,6 +432,8 @@ const fixtures = (lang) => {
 				behavior.add(/** @type {PrintOptionSet} */ (options.get(key)));
 			}
 		}
+		/** @type {KnownDifference[]} */
+		const known = readList(path.join(dir, name, "expected.json"));
 		entries.push({
 			name,
 			dir: path.join(dir, name),
@@ -414,7 +445,18 @@ const fixtures = (lang) => {
 				code,
 				name
 			),
-			expected: readList(path.join(dir, name, "expected.json"))
+			expected: known.filter(
+				({ relation }) =>
+					relation !== "scaling" && !BROWSER_RELATIONS.has(relation)
+			),
+			sized:
+				code.source !== undefined && code.source.length > 0
+					? code.source
+					: undefined,
+			expectedScaling: known.filter(({ relation }) => relation === "scaling"),
+			expectedBrowser: known.filter(({ relation }) =>
+				BROWSER_RELATIONS.has(relation)
+			)
 		});
 	}
 	return entries;
@@ -1094,6 +1136,7 @@ const readPrint = async (printers, dir, source, set) => {
 };
 
 module.exports = {
+	BROWSER_RELATIONS,
 	INVARIANT_BUDGET,
 	OVERFLOW,
 	answerOf,

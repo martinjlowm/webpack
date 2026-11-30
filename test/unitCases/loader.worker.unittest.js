@@ -2,13 +2,16 @@
 
 const path = require("path");
 const { runLoaders } = require("../../lib/loaders/loader.worker");
+const { decodeError } = require("../../lib/worker/protocol");
 
 const FIXTURE = path.resolve(__dirname, "../fixtures/loader-worker");
 const RESOURCE = path.join(FIXTURE, "value.js");
 const MAP_RESOURCE = path.join(FIXTURE, "with-map.js");
 
 /** @typedef {import("../../lib/loaders/loader.worker").LoaderWorkerData} LoaderWorkerData */
-/** @typedef {import("../../lib/loaders/loader.worker").LoaderContext} LoaderContext */
+/** @typedef {import("../../lib/worker/protocol").RpcContext} LoaderContext */
+/** @typedef {import("../../lib/worker/protocol").EncodedError} EncodedError */
+/** @typedef {import("../../lib/worker/protocol").CloneableValue} CloneableValue */
 
 /**
  * @param {Partial<LoaderWorkerData>=} overrides data overrides
@@ -47,7 +50,7 @@ const createData = (overrides = {}) => ({
 });
 
 /**
- * @param {Record<string, (args: unknown[]) => unknown>=} handlers main-thread handlers
+ * @param {Record<string, (args: unknown[]) => CloneableValue>=} handlers main-thread handlers
  * @returns {{ context: LoaderContext, calls: [string, unknown[]][] }} the RPC context and what it received
  */
 const createContext = (handlers = {}) => {
@@ -144,7 +147,9 @@ describe("loader.worker", () => {
 		await runLoaders(
 			context,
 			createData({
-				loaders: [{ loader: path.join(FIXTURE, "logger.js"), options: undefined }]
+				loaders: [
+					{ loader: path.join(FIXTURE, "logger.js"), options: undefined }
+				]
 			})
 		);
 
@@ -158,7 +163,9 @@ describe("loader.worker", () => {
 			["webpack/function-child", "warn", ["worker fn child"], 0]
 		]);
 		expect(
-			calls.filter(([method]) => method === "getLogger").map(([, args]) => args[0])
+			calls
+				.filter(([method]) => method === "getLogger")
+				.map(([, args]) => args[0])
 		).toEqual([
 			"loader-thread-test",
 			"loader-thread-test/child",
@@ -178,14 +185,14 @@ describe("loader.worker", () => {
 
 		const warning = firstCall(calls, "emitWarning");
 		if (warning === undefined) throw new Error("no warning forwarded");
-		expect(/** @type {{ message: string }} */ (warning[0]).message).toBe(
+		expect(decodeError(/** @type {EncodedError} */ (warning[0])).message).toBe(
 			"worker warning"
 		);
 		expect(warning[1]).toBe(0);
 
 		const error = firstCall(calls, "emitError");
 		if (error === undefined) throw new Error("no error forwarded");
-		expect(/** @type {{ message: string }} */ (error[0]).message).toBe(
+		expect(decodeError(/** @type {EncodedError} */ (error[0])).message).toBe(
 			"worker error"
 		);
 		expect(error[1]).toBe(0);
@@ -257,7 +264,9 @@ describe("loader.worker", () => {
 			runLoaders(
 				context,
 				createData({
-					loaders: [{ loader: path.join(FIXTURE, "fail.js"), options: undefined }]
+					loaders: [
+						{ loader: path.join(FIXTURE, "fail.js"), options: undefined }
+					]
 				})
 			)
 		).rejects.toThrow(/Loader thread \(worker 7\): loader boom/);
@@ -289,11 +298,15 @@ describe("loader.worker", () => {
 		const result = await runLoaders(
 			context,
 			createData({
-				loaders: [{ loader: path.join(FIXTURE, "context.js"), options: undefined }]
+				loaders: [
+					{ loader: path.join(FIXTURE, "context.js"), options: undefined }
+				]
 			})
 		);
 
-		expect(firstValue(result)).toBe("32:string:true:chunk:true:true:value:6:32:0");
+		expect(firstValue(result)).toBe(
+			"32:string:true:chunk:true:true:value:6:32:0"
+		);
 		expect(result.buildDependencies).toContain(
 			path.join(FIXTURE, "context.js")
 		);
@@ -380,9 +393,9 @@ describe("loader.worker", () => {
 
 		const warning = firstCall(calls, "emitWarning");
 		if (warning === undefined) throw new Error("no warning forwarded");
-		expect(/** @type {{ message: string }} */ (warning[0]).message).toMatch(
-			/^Failed to parse source map\./
-		);
+		expect(
+			decodeError(/** @type {EncodedError} */ (warning[0])).message
+		).toMatch(/^Failed to parse source map\./);
 		// no loader owns this warning; the main thread adds it module-level
 		expect(warning.length).toBe(1);
 		expect(firstValue(result)).toContain("sourceMappingURL");

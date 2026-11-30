@@ -10,10 +10,10 @@ module.exports = {
 			"utf8"
 		);
 		expect(code).toContain("flag=!!c");
-		expect(code).toContain("named=function(){var named=1;return named}");
+		expect(code).toContain("named=function(){return 1}");
 		expect(code).toContain("function keptName(read=keptName)");
 		expect(code).toContain('log.push("test")');
 		expect(code).not.toContain("typeof missing");
-		expect(code).toContain("return 2+3");
+		expect(code).toContain("function bare(c){if(c)return 5}");
 	}
 };

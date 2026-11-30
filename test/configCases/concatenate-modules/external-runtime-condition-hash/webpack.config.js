@@ -3,7 +3,7 @@
 const ConcatenatedModule = require("../../../../lib/optimize/ConcatenatedModule");
 const createHash = require("../../../../lib/util/createHash");
 
-/** @import { Compilation } from "../../../../types" */
+/** @import { Compilation, Configuration } from "../../../../types.d.ts" */
 
 /**
  * UMD externals can't be concatenated (see
@@ -11,7 +11,7 @@ const createHash = require("../../../../lib/util/createHash");
  * "external" infos in the concat list — that's the code path
  * `ConcatenatedModule#updateHash` needs to incorporate `runtimeCondition`
  * for.
- * @type {import("../../../../types").Configuration}
+ * @type {Configuration}
  */
 module.exports = {
 	mode: "production",
@@ -64,6 +64,8 @@ module.exports = {
 									? { ...info, runtimeCondition: overrideRuntimeCondition }
 									: info
 							);
+						// the list is cached per seal, so drop it to build the patched one
+						concatenated._concatenationLists = undefined;
 						try {
 							const hash = createHash("xxhash64");
 							concatenated.updateHash(hash, {
@@ -73,6 +75,7 @@ module.exports = {
 							return /** @type {string} */ (hash.digest("hex"));
 						} finally {
 							concatenated._createConcatenationList = original;
+							concatenated._concatenationLists = undefined;
 						}
 					};
 

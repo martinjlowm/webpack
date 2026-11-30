@@ -5,10 +5,7 @@ module.exports = {
 	mode: "development",
 	experiments: {
 		threads: {
-			max: 1,
-			loaders: {
-				parallelJobs: 1
-			}
+			max: 1
 		}
 	},
 	module: {

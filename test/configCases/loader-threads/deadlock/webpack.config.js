@@ -3,7 +3,7 @@
 /** @type {import("../../../../").Configuration} */
 module.exports = {
 	mode: "development",
-	experiments: { threads: { max: 1, loaders: { parallelJobs: 1 } } },
+	experiments: { threads: { max: 1 } },
 	module: {
 		rules: [
 			{

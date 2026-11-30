@@ -30,9 +30,53 @@ const {
 /**
  * The rewrites an opt-in makes on purpose, each set aside in the comparison
  * that would otherwise read it as a difference.
- * @typedef {"custom-properties" | "length-units" | "approximate-colors" | "prefixes" | "whitespace" | "redundant-attributes" | "empty-elements" | "merged-styles"} Relaxation
+ * @typedef {"custom-properties" | "length-units" | "approximate-colors" | "prefixes" | "color-scheme" | "whitespace" | "redundant-attributes" | "empty-elements" | "merged-styles"} Relaxation
  */
 /** @typedef {{ name: string, raw: string, min: string, relax?: Relaxation[] }} Fixture */
+
+// No script runs in a frame and nothing reaches the network, so a page renders
+// the same every time it is loaded; eval is for the suite's own page functions.
+const PAGE_POLICY =
+	"default-src 'none'; script-src 'unsafe-eval'; style-src 'unsafe-inline' data:; img-src data:; font-src data:; media-src data:";
+const POLICED_PAGE = `<!doctype html><html><head><meta http-equiv="Content-Security-Policy" content="${PAGE_POLICY}"></head><body></body></html>`;
+
+// A narrow viewport and a wide one, since media queries switch between them.
+const RENDER_WIDTHS = [360, 1400];
+
+// Every option off by default, with a target current engines meet. What each
+// rewrites on purpose is set aside where it would read as a difference.
+const CSS_OPT_INS = {
+	convertLengthUnits: true,
+	convertApproximateColors: true,
+	dropOverriddenDeclarations: true,
+	rewriteCustomProperties: true,
+	environment: { browsers: ["chrome 140", "firefox 140", "safari 26.2"] }
+};
+/** @type {Relaxation[]} */
+const CSS_OPT_IN_RELAX = [
+	"custom-properties",
+	"length-units",
+	"approximate-colors",
+	"prefixes"
+];
+
+// The same for HTML; `removeImpliedTags` has variants of its own.
+const HTML_OPT_INS = {
+	collapseWhitespace: "conservative",
+	mergeStyles: true,
+	removeEmptyAttributes: true,
+	removeEmptyElements: true,
+	removeRedundantAttributes: "all",
+	sortAttributes: true,
+	sortTokenLists: true
+};
+/** @type {Relaxation[]} */
+const HTML_OPT_IN_RELAX = [
+	"whitespace",
+	"redundant-attributes",
+	"empty-elements",
+	"merged-styles"
+];
 
 /**
  * Every fixture of one extension under a directory. Synchronous: jest needs one
@@ -70,7 +114,12 @@ const collectFixtures = (dir, extension) => {
 const buildCorpus = (dir, extension, minify) => {
 	const files = collectFixtures(dir, extension);
 	return files.map((file) => {
-		const raw = fs.readFileSync(file, "utf8");
+		const bytes = fs.readFileSync(file);
+		// read as a browser reads it: a UTF-16 byte order mark decides the encoding
+		const raw =
+			bytes[0] === 0xff && bytes[1] === 0xfe
+				? bytes.toString("utf16le", 2)
+				: bytes.toString("utf8");
 		return {
 			name: path
 				.relative(path.join(__dirname, "../.."), file)
@@ -184,6 +233,7 @@ const benchmarkDocuments = (minify) => {
  * @property {(value: string) => string} paintedColors a value with every color it holds painted
  * @property {(list: string) => string} unquoteFamilies a font family list with every name the bare spelling also names left unquoted
  * @property {(text: string) => string} spacedOnce text as its tokens, spaced one way
+ * @property {(text: string) => string} spelledOnce a media query as what it spells
  * @property {(element: Element) => string} whereIs an element and its nearest ancestors, for a report
  * @property {(property: string, value: string) => string} cascadeValue a computed value in the one spelling rules are compared in
  */
@@ -918,7 +968,7 @@ const installHelpers = (generics) => {
 							/* not JSON after all — compare it as written */
 						}
 					}
-					facets.scripts.push(`${type}:${body}`);
+					if (!dropped) facets.scripts.push(`${type}:${body}`);
 				} else if (name === "template") {
 					const content = /** @type {HTMLTemplateElement} */ (element).content;
 					facets.templates.push(spaced(element, renderedTextOf(content)));
@@ -1117,6 +1167,23 @@ const installHelpers = (generics) => {
 			.replace(/ ?([{}()[\],:;/*]) ?/g, "$1");
 
 	/**
+	 * A media query as what it spells: escapes written out, in one case, spaced
+	 * one way, a comparison's spaces included.
+	 * @param {string} text a media query as the engine echoes it
+	 * @returns {string} it, spelled one way
+	 */
+	const spelledOnce = (text) =>
+		spacedOnce(
+			text.replace(/\\(?:([\da-f]{1,6})\s?|([\s\S]))/gi, (escape, hex, char) =>
+				hex === undefined
+					? char
+					: String.fromCodePoint(Number.parseInt(hex, 16) || 0xfffd)
+			)
+		)
+			.toLowerCase()
+			.replace(/ ?([<>=]) ?/g, "$1");
+
+	/**
 	 * A custom property as what substituting it computes in each reader, since
 	 * only a reader gives its tokens a meaning. One no reader takes is read as
 	 * its text, comments and every space beside a delimiter dropped.
@@ -1176,6 +1243,7 @@ const installHelpers = (generics) => {
 			unquoteFamilies,
 			cascadeValue,
 			spacedOnce,
+			spelledOnce,
 			whereIs
 		};
 };
@@ -1224,6 +1292,41 @@ const numericallyEqual = (one, other) => {
 };
 
 /**
+ * The first facet two pages' DOMs differ in, as `htmlFacets` reports them.
+ * A comment renders nothing, so the minifier may drop one; the ones it keeps
+ * must be unchanged and still in order.
+ * @param {Facets} before what the source's DOM is made of
+ * @param {Facets} after what the printed page's DOM is made of
+ * @returns {string} what differs first, "" when nothing does
+ */
+const facetDifference = (before, after) => {
+	for (const facet of Object.keys(before.facets)) {
+		const a = before.facets[facet];
+		const b = after.facets[facet];
+		if (facet === "comments") {
+			let from = 0;
+			for (const comment of b) {
+				const found = a.indexOf(comment, from);
+				if (found === -1) {
+					return `comment is not one of the source's: ${comment}`;
+				}
+				from = found + 1;
+			}
+			continue;
+		}
+		if (a.length !== b.length) return `${facet}: ${a.length} vs ${b.length}`;
+		// Only an element's own shape carries a number the printer rounds;
+		// everything else is text, compared exactly as it is written.
+		const rounded = facet === "elements";
+		const found = a.findIndex((entry, i) =>
+			rounded ? !numericallyEqual(entry, b[i]) : entry !== b[i]
+		);
+		if (found !== -1) return `${facet} ${found}: ${a[found]} vs ${b[found]}`;
+	}
+	return "";
+};
+
+/**
  * One page printed two ways that must render alike.
  * @typedef {{ name: string, before: string, after: string }} RenderPair
  */
@@ -1249,6 +1352,10 @@ const compareRenders = async ({ pairs, width }) => {
 	// for good on a page whose subresource the policy blocks, so each wait is
 	// bounded; what is read then is the page as far as it got.
 	const PATIENCE = 3000;
+	// WHY: on a busy runner Firefox took longer than `PATIENCE` to replace a
+	// frame's initial `about:blank`, read then as a page of 3 elements; this
+	// bound is paid only by a frame whose document never comes in.
+	const COMMIT_PATIENCE = 10000;
 	/** @type {HTMLIFrameElement} */
 	let frame = document.createElement("iframe");
 
@@ -1265,25 +1372,54 @@ const compareRenders = async ({ pairs, width }) => {
 		]);
 
 	/**
+	 * Resolves once the frame no longer holds the document it started with, its
+	 * `load` fired, or `COMMIT_PATIENCE` passed. Only the swap is waited for: a
+	 * page still parsing gets `PATIENCE` for its `load`, as any page does.
+	 * @param {HTMLIFrameElement} of the frame
+	 * @param {Document | null} initial the document it held when appended
+	 * @param {Promise<unknown>} load the frame's `load`
+	 * @returns {Promise<void>} settles when the document is in or the wait ends
+	 */
+	const commit = (of, initial, load) =>
+		new Promise((resolve) => {
+			let done = false;
+			load.then(() => {
+				done = true;
+				resolve(undefined);
+			});
+			const until = Date.now() + COMMIT_PATIENCE;
+			const poll = () => {
+				if (done) return;
+				if (of.contentDocument !== initial || Date.now() > until) {
+					resolve(undefined);
+				} else {
+					setTimeout(poll, 20);
+				}
+			};
+			poll();
+		});
+
+	/**
 	 * A fresh frame per document, so a late event of one cannot be the next one's.
 	 * @param {string} html a document
 	 * @returns {Promise<boolean>} whether the frame finished loading it
 	 */
-	const render = (html) => {
+	const render = async (html) => {
 		frame.remove();
 		frame = document.createElement("iframe");
 		frame.setAttribute("sandbox", "allow-same-origin");
 		frame.style.cssText = `width:${width}px;height:800px;border:0`;
-		const loaded = settled(
-			new Promise((resolve) => {
-				frame.addEventListener("load", () => resolve(undefined), {
-					once: true
-				});
-			})
-		);
+		const load = new Promise((resolve) => {
+			frame.addEventListener("load", () => resolve(undefined), {
+				once: true
+			});
+		});
 		frame.srcdoc = html;
 		document.body.append(frame);
-		return loaded;
+		// `load` gets its patience from when the document is in, not from when
+		// it was asked for.
+		await commit(frame, frame.contentDocument, load);
+		return settled(load);
 	};
 
 	/**
@@ -1401,7 +1537,7 @@ const compareRenders = async ({ pairs, width }) => {
 		if (breaking.length > 0) await settled(Promise.all(breaking));
 		// A transition or animation would be read part way through.
 		for (const running of doc.getAnimations()) running.cancel();
-		const root = /** @type {HTMLElement} */ (doc.documentElement);
+		const root = doc.documentElement;
 		const elements = [...doc.querySelectorAll("*")];
 		return {
 			tags: elements.map((element) => element.localName),
@@ -1415,7 +1551,9 @@ const compareRenders = async ({ pairs, width }) => {
 			),
 			styled: elements.map(styledBy),
 			withoutAlt: withoutAlt.join(" "),
-			text: root.innerText,
+			// WHY: `innerText` of a root that renders nothing, as `<html popover>`,
+			// falls back to its text content, a `<style>` body included.
+			text: root.checkVisibility() ? root.innerText : "",
 			title: doc.title,
 			size: `${root.scrollWidth}x${root.scrollHeight}`
 		};
@@ -1540,6 +1678,18 @@ const compareStyles = async ({ pairs, types }) => {
 	// so the two spellings of one selector are rewritten alike.
 	const STATES =
 		/(^|[^:\\]):(hover|active|focus|focus-visible|focus-within|visited|link|any-link|local-link|target|target-within|checked|indeterminate|default|disabled|enabled|required|optional|valid|invalid|user-valid|user-invalid|in-range|out-of-range|placeholder-shown|autofill|-webkit-autofill|read-only|read-write|open|closed|popover-open|modal|fullscreen|picture-in-picture|playing|paused|seeking|buffering|stalled|muted|volume-locked|current|past|future|blank|defined)(?![\w-])/gi;
+	/**
+	 * A `STATES` match's replacement: the attribute built for its pseudo.
+	 * Selectors 4 names `:-webkit-autofill` a legacy alias of `:autofill`.
+	 * @param {string} match the whole match
+	 * @param {string} before what `STATES` captured before the pseudo
+	 * @param {string} name the pseudo's name
+	 * @returns {string} the attribute selector naming it
+	 */
+	const stateAttribute = (match, before, name) =>
+		/^-webkit-autofill$/i.test(name)
+			? `${before}[data-eq-autofill]`
+			: `${before}[data-eq-${name}]`;
 	// WHY: a theme is a class on `html` or `body`, and a document has one of
 	// each — so both sheets also let a built `div` stand for one, at the same
 	// specificity, which is what reaches `body.dark` beside `body.light`.
@@ -1549,7 +1699,7 @@ const compareStyles = async ({ pairs, types }) => {
 		/::(marker|placeholder|first-line|first-letter|selection|backdrop|file-selector-button)(?![\w-])/gi;
 	// What `content` computes to on a pseudo-element that renders nothing.
 	const NO_CONTENT = /^(?:none|normal)$/;
-	const { cascadeValue, spacedOnce, whereIs } =
+	const { cascadeValue, spacedOnce, spelledOnce, whereIs } =
 		/** @type {{ __eq: PageHelpers }} */ (/** @type {unknown} */ (window)).__eq;
 
 	/**
@@ -2040,9 +2190,11 @@ const compareStyles = async ({ pairs, types }) => {
 				const any = /** @type {EXPECTED_ANY} */ (rule);
 				if (kind === "CSSStyleRule" || kind === "CSSNestedDeclarations") {
 					let own = parents || [""];
+					// A list's order is no part of what it matches, and the printer sorts it.
+					let listed = "&";
 					if (kind === "CSSStyleRule") {
 						const mapped = any.selectorText
-							.replace(STATES, "$1[data-eq-$2]")
+							.replace(STATES, stateAttribute)
 							.replace(
 								/:(dir|lang)\(\s*["']?([\w-]+)["']?\s*\)/gi,
 								"[data-eq-$1-$2]"
@@ -2051,7 +2203,12 @@ const compareStyles = async ({ pairs, types }) => {
 							.replace(/:root(?![\w-])/gi, ":is([data-eq-root], :root)");
 						if (mapped !== any.selectorText) any.selectorText = mapped;
 						own = [];
-						for (const one of splitList(any.selectorText)) {
+						const selectors = splitList(any.selectorText);
+						listed =
+							selectors.length > 1
+								? [...selectors].sort().join(", ")
+								: any.selectorText;
+						for (const one of selectors) {
 							for (const parent of parents || [scope]) {
 								if (parent === "") {
 									own.push(one.replace(/:scope|&/g, "").trim() || "*");
@@ -2065,9 +2222,7 @@ const compareStyles = async ({ pairs, types }) => {
 					}
 					for (const key of lengths) addAll(out.atLength, key, own);
 					const style = /** @type {CSSStyleDeclaration} */ (any.style);
-					const where = `${context}\u0001${
-						kind === "CSSStyleRule" ? any.selectorText : "&"
-					}`;
+					const where = `${context}\u0001${listed}`;
 					// A shorthand holding a `var()` leaves each longhand empty until it is
 					// substituted, so what the rule says there is its whole text.
 					const text = style.cssText;
@@ -2081,7 +2236,7 @@ const compareStyles = async ({ pairs, types }) => {
 					}
 					// `light-dark()` shows its second color only under a dark color scheme.
 					const darkened = /light-dark\(/i.test(text);
-					if (darkened) addAll(out.atLength, "dark", own);
+					if (darkened) addAll(out.atLength, "light-dark", own);
 					for (let i = 0; i < style.length; i++) {
 						const property = style.item(i);
 						const entry = `${where}\u0001${
@@ -2112,7 +2267,13 @@ const compareStyles = async ({ pairs, types }) => {
 							kind === "CSSMediaRule"
 								? "media"
 								: `container ${any.containerName}`
-						} ${spacedOnce(condition)}`,
+						} ${
+							// An engine echoes a media query part it cannot read as written, and
+							// reads it false however it is spelled, so it is read for what it spells.
+							kind === "CSSMediaRule"
+								? spelledOnce(condition)
+								: spacedOnce(condition)
+						}`,
 						parents,
 						scope,
 						[
@@ -2131,9 +2292,13 @@ const compareStyles = async ({ pairs, types }) => {
 				) {
 					walk(
 						any.cssRules,
+						// A condition holds or not in every frame alike, and an engine echoes it as
+						// written, so a test is read for its answer, not its spelling.
 						`${context}@${
-							kind === "CSSSupportsRule" ? "supports" : "-moz-document"
-						} ${spacedOnce(any.conditionText)}`,
+							kind === "CSSSupportsRule"
+								? `supports ${CSS.supports(any.conditionText)}`
+								: `-moz-document ${spacedOnce(any.conditionText)}`
+						}`,
 						parents,
 						scope,
 						lengths
@@ -2288,7 +2453,7 @@ const compareStyles = async ({ pairs, types }) => {
 			)
 		);
 		for (const doc of docs) {
-			/** @type {HTMLElement} */ (doc.documentElement).getBoundingClientRect();
+			doc.documentElement.getBoundingClientRect();
 			for (const running of doc.getAnimations()) running.cancel();
 		}
 	};
@@ -2340,7 +2505,7 @@ const compareStyles = async ({ pairs, types }) => {
 	const clippedAs = (color) => {
 		if (clipProbe === null) {
 			clipProbe = document.createElement("div");
-			/** @type {HTMLElement} */ (document.body).append(clipProbe);
+			document.body.append(clipProbe);
 		}
 		clipProbe.style.color = "";
 		clipProbe.style.color = `color(from ${color} srgb r g b / alpha)`;
@@ -2427,18 +2592,24 @@ const compareStyles = async ({ pairs, types }) => {
 			if (whole.test(rawA) && whole.test(rawB)) {
 				return withinOneStep(clippedAs(rawA), paintedAs(rawB));
 			}
-			// A value holding several colors, each read on its own and the rest as is.
+			// A value holding several colors, each read on its own and the rest as is:
+			// as serialized too, since painting them first leaves none to clip.
 			const parted = new RegExp(`(${COLOR_LITERAL.source})`, "gi");
-			const [xs, ys] = [x, y].map((text) => text.split(parted));
-			return (
-				xs.length > 1 &&
-				xs.length === ys.length &&
-				xs.every((part, i) =>
-					i % 2 === 0
-						? part === ys[i]
-						: withinOneStep(clippedAs(part), paintedAs(ys[i]))
-				)
-			);
+			return [
+				[x, y],
+				[rawA, rawB]
+			].some((pair) => {
+				const [xs, ys] = pair.map((text) => text.split(parted));
+				return (
+					xs.length > 1 &&
+					xs.length === ys.length &&
+					xs.every((part, i) =>
+						i % 2 === 0
+							? part === ys[i]
+							: withinOneStep(clippedAs(part), paintedAs(ys[i]))
+					)
+				);
+			});
 		}
 		return x === y;
 	};
@@ -2455,7 +2626,7 @@ const compareStyles = async ({ pairs, types }) => {
 		if (names.size !== one.registered.size) return false;
 		const probes = docs.map((doc) => {
 			const probe = doc.createElement("div");
-			/** @type {HTMLElement} */ (doc.body).append(probe);
+			doc.body.append(probe);
 			return probe;
 		});
 		try {
@@ -2735,8 +2906,9 @@ const compareStyles = async ({ pairs, types }) => {
 		 * @param {{ elements: Element[][], asked: string[][], through: string[][] }} built what was built
 		 * @param {{ width: number, height: number, box: number, dark?: boolean }[]} samples where to read
 		 * @param {Set<string> | null} only the properties these samples can move, or null for any
+		 * @param {boolean=} unseen whether a value only the used color scheme moves is left out
 		 */
-		const measure = async (built, samples, only) => {
+		const measure = async (built, samples, only, unseen) => {
 			await settle();
 			for (const sample of samples) {
 				if (moved.length >= KEPT) return;
@@ -2747,9 +2919,10 @@ const compareStyles = async ({ pairs, types }) => {
 					// the color scheme its embedding element is used with, and an
 					// element's `light-dark()` the color scheme it is used with itself.
 					frame.style.colorScheme = sample.dark ? "dark" : "";
-					/** @type {HTMLElement} */ (
-						docs[at].documentElement
-					).style.setProperty("color-scheme", sample.dark ? "dark" : "");
+					docs[at].documentElement.style.setProperty(
+						"color-scheme",
+						sample.dark ? "dark" : ""
+					);
 					const holder = /** @type {HTMLElement} */ (
 						docs[at].getElementById("eq-holder")
 					);
@@ -2835,11 +3008,11 @@ const compareStyles = async ({ pairs, types }) => {
 					// Without a box in either frame nothing shows the value, and WebKit
 					// resolves such an element's style apart from the tree it stands in.
 					if (!(rendered[0][i] || rendered[1][i])) continue;
-					const asked =
-						only === null
-							? built.asked[i]
-							: built.asked[i].filter((name) => only.has(name));
 					for (const pseudo of built.through[i]) {
+						const asked =
+							only === null
+								? built.asked[i]
+								: built.asked[i].filter((name) => only.has(name));
 						const changed = differ(i, pseudo, asked);
 						if (changed === null || changed.length === 0) continue;
 						found.push({
@@ -2900,6 +3073,34 @@ const compareStyles = async ({ pairs, types }) => {
 						return true;
 					});
 				}
+				if (unseen && sample.dark && found.length > 0) {
+					// WHY: a lowered `light-dark()` always reads its light half, so a value
+					// apart only while the used scheme is dark is left out; the frames keep
+					// matching dark queries, so a winning query's value is still compared.
+					for (const doc of docs) {
+						doc.documentElement.style.setProperty("color-scheme", "light");
+					}
+					await settleFrames();
+					const light = found.map(({ i, pseudo = null, changed }) =>
+						changed.map(([name]) =>
+							[0, 1].map((at) =>
+								windows[at]
+									.getComputedStyle(read[at][i], pseudo)
+									.getPropertyValue(name)
+							)
+						)
+					);
+					for (const doc of docs) {
+						doc.documentElement.style.setProperty("color-scheme", "dark");
+					}
+					await settleFrames();
+					found = found.filter((entry, k) => {
+						entry.changed = entry.changed.filter(
+							([name], n) => name === "box" || light[k][n][0] !== light[k][n][1]
+						);
+						return entry.changed.length > 0;
+					});
+				}
 				for (const { at, changed } of found) {
 					if (moved.length < KEPT) moved.push({ at, moved: changed });
 				}
@@ -2934,7 +3135,7 @@ const compareStyles = async ({ pairs, types }) => {
 			}
 		}
 		for (const doc of docs) {
-			/** @type {HTMLElement} */ (doc.documentElement).style.cssText = unset
+			doc.documentElement.style.cssText = unset
 				.map((name) => `${name}:1px`)
 				.join(";");
 		}
@@ -2965,9 +3166,13 @@ const compareStyles = async ({ pairs, types }) => {
 			}
 			for (const key of [...keys].sort()) {
 				const found = /^(box)?(width|height)(\d+)$/.exec(key);
-				if ((found === null && key !== "dark") || conditioned.length === 0) {
-					continue;
-				}
+				const dark = key === "dark" || key === "light-dark";
+				if ((found === null && !dark) || conditioned.length === 0) continue;
+				// A lowered `light-dark()` cannot see a scheme set from outside the
+				// sheet, so the relaxation leaves out what one sets; a query's other
+				// properties still can, so they are sampled.
+				const unseen = dark && relax.has("color-scheme");
+				if (unseen && key === "light-dark") continue;
 				if (sampled + 3 > MAX_SAMPLES || moved.length >= KEPT) break;
 				/** @type {Set<string>} */
 				const reached = new Set();
@@ -2997,7 +3202,8 @@ const compareStyles = async ({ pairs, types }) => {
 									found[1] !== "box" && found[2] === "height" ? size : 800,
 								box: found[1] === "box" ? size : 0
 							})),
-					onlyConditioned
+					onlyConditioned,
+					unseen
 				);
 				clear();
 				sampled += 3;
@@ -3043,6 +3249,12 @@ const cascadeLines = (report) => {
 };
 
 module.exports = {
+	CSS_OPT_INS,
+	CSS_OPT_IN_RELAX,
+	HTML_OPT_INS,
+	HTML_OPT_IN_RELAX,
+	POLICED_PAGE,
+	RENDER_WIDTHS,
 	benchmarkDocuments,
 	benchmarkStylesheets,
 	buildCorpus,
@@ -3050,6 +3262,7 @@ module.exports = {
 	collectFixtures,
 	compareRenders,
 	compareStyles,
+	facetDifference,
 	installHelpers,
 	numericallyEqual
 };

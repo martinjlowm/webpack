@@ -4,7 +4,8 @@ const fs = require("fs");
 const path = require("path");
 const { decodeUrlPath } = require("../harness/runner/RunnerHelpers");
 
-/** @import { MutableToken } from "../../lib/css/syntax-parser" */
+/** @import { MutableToken } from "../../lib/css/syntax-tokenizer.js" */
+/** @import syntax from "../../lib/html/syntax.js" */
 /** @typedef {Record<string, unknown> & { getPropertyValue: (property: string) => unknown }} StyleDeclaration */
 /** @typedef {{ selectorText: string | undefined, style: StyleDeclaration, cssText: string }} CssRule */
 /** @typedef {{ type: string, target?: FakeElement }} FakeEvent */
@@ -19,7 +20,7 @@ function getPropertyValue(property) {
 	return this[property];
 }
 
-/** @type {typeof import("../../lib/html/syntax") | undefined} */
+/** @type {typeof syntax | undefined} */
 let htmlSyntax;
 
 // Serialized without a closing tag, so `outerHTML` can round-trip them.
@@ -277,6 +278,7 @@ class FakeElement {
 		return this._textContent;
 	}
 
+	// eslint-disable-next-line unicorn/prefer-default-parameters
 	set textContent(value) {
 		this._textContent = value || "";
 	}
@@ -388,6 +390,22 @@ class FakeElement {
 	appendChild(node) {
 		this._attach(node);
 		this._load(node);
+	}
+
+	/**
+	 * @param {...FakeElement} nodes nodes to append, as `ParentNode.append()` does
+	 * @returns {void}
+	 */
+	append(...nodes) {
+		for (const node of nodes) this.appendChild(node);
+	}
+
+	/**
+	 * Detaches the element from its parent, as `ChildNode.remove()` does.
+	 * @returns {void}
+	 */
+	remove() {
+		if (this.parentNode) this.parentNode.removeChild(this);
 	}
 
 	/**
@@ -534,10 +552,8 @@ class FakeElement {
 	_dispatchEvent(event) {
 		if (!this._eventListeners) return;
 		const handlers = this._eventListeners.get(event.type);
-		if (handlers) {
-			for (const handler of handlers) {
-				handler(event);
-			}
+		for (const handler of handlers || []) {
+			handler(event);
 		}
 	}
 
@@ -618,7 +634,7 @@ class FakeSheet {
 					/** @type {string} */ (this._element.href)
 						.replace(/^https:\/\/test\.cases\/path\//, "")
 						.replace(/^https:\/\/example\.com\//, "")
-						.split("?")[0] // Remove query parameters (e.g., ?hmr=timestamp)
+						.split("?", 1)[0] // Remove query parameters (e.g., ?hmr=timestamp)
 				)
 			),
 			"utf8"
@@ -666,7 +682,7 @@ class FakeSheet {
 				currentRule[property] = value;
 			}
 		};
-		const href = /** @type {string} */ (this._element.href).split("?")[0]; // Remove query parameters (e.g., ?hmr=timestamp)
+		const href = /** @type {string} */ (this._element.href).split("?", 1)[0]; // Remove query parameters (e.g., ?hmr=timestamp)
 		const filepath = /file:\/\//.test(href)
 			? new URL(href)
 			: path.resolve(

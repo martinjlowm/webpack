@@ -1,5 +1,5 @@
 /*
-	MIT License http://www.opensource.org/licenses/mit-license.php
+	MIT License https://www.opensource.org/licenses/mit-license.php
 	Author Alexander Akait @alexander-akait
 */
 
@@ -17,12 +17,16 @@ const {
 	Flag,
 	NodeType,
 	Part,
-	TokenStream,
+	Tokenizer,
 	TokenType,
 	pickTransforms,
 	unescapeIdentifier
 } = require("../../../lib/css/syntax-parser");
-const { wantedRespelling } = require("../../../tooling/compare-tools-harness");
+const {
+	loaderFor,
+	treeDifferences,
+	wantedRespelling
+} = require("../../../tooling/compare-tools-harness");
 const {
 	hasher,
 	meaningRelation,
@@ -133,7 +137,7 @@ const cssCuts = (css) => {
 	};
 	// The stream skips a comment rather than returning it, so its callback is
 	// the one place a comment is seen to cut inside.
-	const stream = new TokenStream(css, 0, undefined, (_input, start, end) => {
+	const stream = new Tokenizer(css, 0, undefined, (_input, start, end) => {
 		offer(TokenType.Comment, start, end);
 		return end;
 	});
@@ -187,7 +191,7 @@ const cssCuts = (css) => {
  * @returns {string} its stream, as the JSON of every token in order
  */
 const tokenStream = (css) => {
-	const stream = new TokenStream(css);
+	const stream = new Tokenizer(css);
 	/** @type {string[]} */
 	const out = [];
 	for (;;) {
@@ -478,7 +482,7 @@ const cssPurityDigest = (css, print) => {
  * @returns {string} its meaning, as the JSON of every token in order
  */
 const tokenMeaning = (css) => {
-	const stream = new TokenStream(css);
+	const stream = new Tokenizer(css);
 	/** @type {string[]} */
 	const out = [];
 	for (;;) {
@@ -637,7 +641,7 @@ const opaqueDeclarationRanges = (css) => {
  */
 const cssSites = (css) => {
 	const kept = opaqueDeclarationRanges(css);
-	const stream = new TokenStream(css);
+	const stream = new Tokenizer(css);
 	/** @type {Site[]} */
 	const sites = [];
 	// Both are in source order, so the ranges are walked alongside the tokens
@@ -818,8 +822,17 @@ const EXPECTED = [
 	{
 		relation: "agreement",
 		contains: "css-tree unparsed \\, tool nothing",
-		source: "parsing/cases/revers-solidus.css",
+		source: [
+			"parsing/cases/revers-solidus.css",
+			"css/import-media-trailing-backslash/b.css"
+		],
 		why: "a lone `\\` opens no `{}` block, so the spec drops it as a rule without one; css-tree keeps it as raw text"
+	},
+	{
+		relation: "agreement",
+		contains: "css-tree unparsed .dangling, tool nothing",
+		source: "css/unclosed-at-module-end/a5.css",
+		why: "a selector the input ends in opens no `{}` block, so the spec drops it as a rule without one; css-tree keeps it as raw text"
 	},
 	{
 		relation: "agreement",
@@ -1016,7 +1029,7 @@ const sweepRespellings = (minify, css, minified) => {
  */
 const legalNotices = (css) => {
 	let count = 0;
-	const stream = new TokenStream(css, 0, undefined, (input, start, end) => {
+	const stream = new Tokenizer(css, 0, undefined, (input, start, end) => {
 		if (
 			input[start + 2] === "!" ||
 			/@(?:license|preserve)/i.test(input.slice(start, end))
@@ -1038,6 +1051,63 @@ const legalNotices = (css) => {
  */
 const noticeReports = (css, printed) =>
 	noticeRelation(legalNotices, css, printed);
+
+/** @typedef {import("../../../tooling/compare-tools-harness").TreeEvents} TreeEvents */
+
+/**
+ * webpack's and css-tree's tree readers, as the comparison holds one to the
+ * other; `null` where css-tree is not installed, as it comes with the corpus.
+ * @type {{ reference: (css: string) => TreeEvents, tree: (css: string) => TreeEvents } | null | undefined}
+ */
+let agreementReaders;
+
+/**
+ * Whether webpack's parser reads a stylesheet to the tree css-tree does, as
+ * `yarn test:invariants:css` asks of its corpus. A stylesheet css-tree rejects
+ * or webpack's parser has too little stack for answers nothing.
+ * @param {string} css a stylesheet
+ * @returns {import("./relations").Report[] | null} one per difference, null where css-tree is not installed
+ */
+const agreementReports = (css) => {
+	if (agreementReaders === undefined) {
+		// Lazily: the comparison script reads this file as it loads.
+		const { CACHE, TREE_READERS } = require("../../../tooling/compare-css-tools");
+		try {
+			loaderFor(CACHE)("css-tree");
+			agreementReaders = {
+				reference: /** @type {(css: string) => TreeEvents} */ (
+					TREE_READERS.get("css-tree")
+				),
+				tree: /** @type {(css: string) => TreeEvents} */ (
+					TREE_READERS.get("webpack")
+				)
+			};
+		} catch (_error) {
+			agreementReaders = null;
+		}
+	}
+	if (agreementReaders === null) return null;
+	/** @type {TreeEvents} */
+	let theirs;
+	try {
+		theirs = agreementReaders.reference(css);
+	} catch (_error) {
+		return [];
+	}
+	/** @type {TreeEvents} */
+	let tree;
+	try {
+		tree = agreementReaders.tree(css);
+	} catch (error) {
+		if (isStackOverflow(error)) return [];
+		throw error;
+	}
+	return treeDifferences(theirs, tree, "css-tree").map((difference) => ({
+		relation: "agreement",
+		what: "webpack's tree reads apart from css-tree's",
+		repro: `    ${difference}`
+	}));
+};
 
 // What separates two selectors' parts without being one: whitespace beside
 // these, or An+B's sign, is layout; between two compounds it is a combinator.
@@ -1139,7 +1209,7 @@ const meaningHead = (nodePath, kind, children) => {
 	if (kind === NodeType.SimpleBlock) return `${name} ${nodePath.value()}`;
 	if (children !== 0 || kind === NodeType.QualifiedRule) return name;
 	const text = nodePath.source(...nodePath.range());
-	const token = new TokenStream(text).consume();
+	const token = new Tokenizer(text).consume();
 	return `${name} ${canonicalToken(token.type, text, token)}`;
 };
 
@@ -1220,6 +1290,7 @@ module.exports = {
 	PRESETS,
 	TARGET_OPTIONS,
 	TARGET_VARS_OPTIONS,
+	agreementReports,
 	cssCuts,
 	cssMeaning,
 	cssPurityDigest,

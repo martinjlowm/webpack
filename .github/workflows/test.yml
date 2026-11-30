@@ -109,6 +109,21 @@ jobs:
 
       - run: yarn link webpack --frozen-lockfile
 
+      # The CSS, HTML and XML sweeps render each print beside its source in the
+      # Chrome playwright-core pins, as the `behavior` fixtures in `unit` do.
+      - name: Read the pinned browser build
+        id: browser-build
+        run: echo "id=$(node -p "require('playwright-core/package.json').version")" >> "$GITHUB_OUTPUT"
+
+      - name: Cache the pinned browser
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-chrome-${{ steps.browser-build.outputs.id }}-${{ runner.os }}
+
+      - name: Install the pinned browser
+        run: node tooling/retry.js yarn setup:browsers chrome
+
       # The framework stylesheets and documents the comparisons install, which
       # the sweep reads as well: the corpus a contributor builds is 77
       # stylesheets wider than the one a bare checkout holds, and a finding has
@@ -181,12 +196,6 @@ jobs:
         if: ${{ !cancelled() }}
         run: yarn test:invariants:xml --require-corpus
 
-      # Reruns each language's syntax tests with coverage, about five minutes:
-      # here rather than in `unit`, which every costly job waits on.
-      - name: Syntax code its own tests run
-        if: ${{ !cancelled() }}
-        run: yarn test:syntax-coverage
-
   validate-legacy-node:
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -226,9 +235,33 @@ jobs:
 
       - run: yarn test:basic --ci
 
+  # every ES module output config case again, with cross-chunk imports forced on
+  cross-chunk-imports:
+    needs: [lint, basic, unit]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Use Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: lts/*
+          cache: yarn
+
+      - run: node tooling/retry.js yarn --frozen-lockfile
+
+      - run: yarn link --frozen-lockfile || true
+
+      - run: yarn link webpack --frozen-lockfile
+
+      - run: yarn test:base --testPathPatterns="ConfigTestCases.basictest" --ci
+        env:
+          TEST_CROSS_CHUNK_IMPORTS: 1
+
   unit:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -313,14 +346,9 @@ jobs:
             jest-test262-${{ runner.os }}-${{ hashFiles('**/yarn.lock', '**/jest.config.js') }}-
             jest-test262-${{ runner.os }}-
 
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: tc39/test262
-          path: test/js/test262
-          ref: f2d59ea6e4b2f6f87de9f0d18a41d73782b6a9bc
-
-      # One file, one part per core of the runner at once (`--parts=auto`,
-      # TESTING_DOCS.md), where it took two runners one core each.
+      # One file, one part per core of the runner at once, as its memory allows
+      # (`--parts=auto`, TESTING_DOCS.md), where it took two runners one core each.
+      # Workers inherit the 2560 MB heap of `cover:test262`: 4096 MB each filled the 16 GB runner.
       - run: yarn cover:test262 --parts=auto --maxWorkers=100% --ci --cacheDirectory .jest-cache
 
       - name: Codecov
@@ -388,7 +416,8 @@ jobs:
     needs: [lint, basic, unit]
     runs-on: ubuntu-latest
     # Bounded: a hung browser would otherwise hold a runner for the 6h default.
-    timeout-minutes: 60
+    # The suite takes 25-35 minutes, and a slow runner has passed the hour.
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -516,7 +545,10 @@ jobs:
 
       # One engine per part (`--parts`, TESTING_DOCS.md), all three at once on
       # the runner's cores, where each took a runner and one core of its own.
+      # WHY: a job that runs out of time is cancelled and keeps no log, so the
+      # step stops first, failing the job with a log of where it stood.
       - run: yarn cover:syntax-equivalence --parts=3 --ci --cacheDirectory .jest-cache
+        timeout-minutes: 80
         env:
           EQUIVALENCE_BROWSER: chrome,firefox,webkit
 
@@ -535,7 +567,8 @@ jobs:
       matrix:
         runtime: [deno, bun]
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    # The expanded JavaScript fixture corpus can exceed the old Deno budget.
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -550,7 +583,7 @@ jobs:
         id: runtime
         # An empty version would let setup-bun fall back to the latest release.
         run: |
-          version="$(sed -n 's/^FROM [^:]*:\(.*\) AS ${{ matrix.runtime }}$/\1/p' .github/runtimes/Dockerfile)"
+          version="$(sed -n 's/^FROM [^:]*:\([^@ ]*\)[^ ]* AS ${{ matrix.runtime }}$/\1/p' .github/runtimes/Dockerfile)"
           if [ -z "$version" ]; then
             echo "No ${{ matrix.runtime }} stage in .github/runtimes/Dockerfile" >&2
             exit 1
@@ -607,8 +640,9 @@ jobs:
           git apply test/patches/jest-runner+30.4.2.patch
 
       # Both runtimes run the same suites with jest's parallel workers, the
-      # HotTestCases and Chrome-driven ones included.
-      - run: yarn test:${{ matrix.runtime }} --ci
+      # HotTestCases and Chrome-driven ones included. Deno takes a worker per
+      # core; Bun's threads share one `--smol` heap, so it keeps the default.
+      - run: yarn test:${{ matrix.runtime }} ${{ matrix.runtime == 'deno' && '--maxWorkers=100%' || '' }} --ci
 
   integration:
     needs: [lint, basic, unit]
@@ -730,7 +764,8 @@ jobs:
             jest-integration-${{ runner.os }}-node-${{ matrix.node-version }}-${{ matrix.part }}-${{ hashFiles('**/yarn.lock', '**/jest.config.js') }}-
             jest-integration-${{ runner.os }}-node-${{ matrix.node-version }}-${{ matrix.part }}-
 
-      - run: yarn cover:integration${{ matrix.part && ':a' || '' }} --ci --cacheDirectory .jest-cache
+      # Jest's default leaves one of the macOS runner's 3 cores idle.
+      - run: yarn cover:integration${{ matrix.part && ':a' || '' }} ${{ matrix.os == 'macos-latest' && '--maxWorkers=100%' || '' }} --ci --cacheDirectory .jest-cache
         env:
           MAIN_BRANCHES: ${{ matrix.use_main_branches }}
         if: matrix.coverage || matrix.use_main_branches

@@ -21,12 +21,13 @@ import fs from "fs";
 import { createRequire } from "module";
 import { fileURLToPath } from "url";
 
+/** @import syntax from "../../../lib/css/syntax.js" */
+/** @import { Bench } from "tinybench" */
+
 const require = createRequire(import.meta.url);
 
-/** @type {typeof import("../../../lib/css/syntax")} */
-const cssSyntax = require("../../../lib/css/syntax.js");
-
-const { SourceProcessor } = cssSyntax;
+/** @type {typeof syntax} */
+const { SourceProcessor } = require("../../../lib/css/syntax.js");
 
 // Real-world ~1.9 MiB minified stylesheet (Tailwind), shared with the
 // `css/large` configCase and the parser benchmark.
@@ -119,7 +120,7 @@ const FIXTURES = [
 ];
 
 /**
- * @param {import("tinybench").Bench} bench bench
+ * @param {Bench} bench bench
  * @returns {void}
  */
 export default (bench) => {

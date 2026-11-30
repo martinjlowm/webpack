@@ -1,16 +1,19 @@
 "use strict";
 
+/** @import { Configuration } from "../../../../" */
+
 const entry = {
 	"././../weird-names2-out/entry/point/./../entry": "./index.js",
 	"..//weird-names2-out////entry": "./index.js"
 };
 
-/** @type {import("../../../../").Configuration[]} */
+/** @type {Configuration[]} */
 module.exports = [
 	{
 		target: "async-node",
 		entry,
 		output: {
+			allowOutside: true,
 			filename: "[name]-async-node.js",
 			chunkFilename: "chunks/[name]-async-node.js"
 		}
@@ -19,6 +22,7 @@ module.exports = [
 		target: "node",
 		entry,
 		output: {
+			allowOutside: true,
 			filename: "[name]-node.js",
 			chunkFilename: "chunks/[name]-node.js"
 		}
@@ -27,6 +31,7 @@ module.exports = [
 		target: "webworker",
 		entry,
 		output: {
+			allowOutside: true,
 			filename: "[name]-webworker.js",
 			chunkFilename: "chunks/[name]-webworker.js"
 		}

@@ -1,5 +1,5 @@
 /*
-	MIT License http://www.opensource.org/licenses/mit-license.php
+	MIT License https://www.opensource.org/licenses/mit-license.php
 	Author Tobias Koppers @sokra
 */
 
@@ -110,11 +110,9 @@ const ESCAPE_HATCH_DIRECTORIES = ["lib/", "hot/", "declarations/", "bin/"];
  * @typedef {object} Spot
  * @property {number} line the line, from 1
  * @property {string} name the identifier, call or type written there
- * @property {string=} type the type that makes an untyped identifier untyped
  */
 
-/** @type {Record<string, Spot[]>} */
-const inferredAnyByFile = {};
+// Where TypeScript infers `any` because no type is written: the untyped spots.
 /** @type {Record<string, Spot[]>} */
 const untypedByFile = {};
 
@@ -140,10 +138,6 @@ for (const [sourceFile, typeChecker, program] of sourceFiles) {
 		const counted = ESCAPE_HATCH_DIRECTORIES.some((directory) =>
 			relativeFile.startsWith(directory)
 		);
-		/** @type {Spot[] | undefined} */
-		const inferredAny = counted
-			? (inferredAnyByFile[relativeFile] = [])
-			: undefined;
 		/** @type {Spot[] | undefined} */
 		const untyped = counted ? (untypedByFile[relativeFile] = []) : undefined;
 
@@ -198,18 +192,28 @@ for (const [sourceFile, typeChecker, program] of sourceFiles) {
 			);
 		};
 
+		// A type is printed and walked once: TypeScript interns types, and an
+		// identifier's large union is shared by every other identifier of it.
+		/** @type {Map<ts.Type, string>} */
+		const printedTypes = new Map();
 		/**
 		 * Prints a type in full: a shortened union, such as `A | ... 14 more ... | B`,
 		 * could hide the member that holds an `any`.
 		 * @param {ts.Type} type the type
 		 * @returns {string} the printed type
 		 */
-		const printType = (type) =>
-			typeChecker.typeToString(
-				type,
-				undefined,
-				ts.TypeFormatFlags.NoTruncation
-			);
+		const printType = (type) => {
+			let text = printedTypes.get(type);
+			if (text === undefined) {
+				text = typeChecker.typeToString(
+					type,
+					undefined,
+					ts.TypeFormatFlags.NoTruncation
+				);
+				printedTypes.set(type, text);
+			}
+			return text;
+		};
 
 		/**
 		 * @param {ts.Node} node the node to be walked
@@ -363,8 +367,8 @@ for (const [sourceFile, typeChecker, program] of sourceFiles) {
 			if (
 				!declarations ||
 				declarations.length === 0 ||
-				!declarations.every((declaration) =>
-					isPlatformFile(declaration.getSourceFile())
+				declarations.some(
+					(declaration) => !isPlatformFile(declaration.getSourceFile())
 				)
 			) {
 				return false;
@@ -502,9 +506,13 @@ for (const [sourceFile, typeChecker, program] of sourceFiles) {
 			const indexInfos = typeChecker.getIndexInfosOfType(type);
 			return (
 				indexInfos.length > 0 &&
-				indexInfos.every((info) => Boolean(info.type.flags & ts.TypeFlags.Any))
+				indexInfos.every((info) => info.type.flags & ts.TypeFlags.Any)
 			);
 		};
+
+		// What `hasOwnAny` answered for a type at each depth, as unions repeat.
+		/** @type {Map<ts.Type, boolean[]>} */
+		const ownAnyByDepth = new Map();
 
 		/**
 		 * Tells whether a type holds an `any` of this project's, walking what its
@@ -516,6 +524,26 @@ for (const [sourceFile, typeChecker, program] of sourceFiles) {
 		 */
 		const hasOwnAny = (type, depth) => {
 			if (type.flags & ts.TypeFlags.Any) return true;
+			let byDepth = ownAnyByDepth.get(type);
+			if (byDepth === undefined) {
+				byDepth = [];
+				ownAnyByDepth.set(type, byDepth);
+			}
+			let result = byDepth[depth];
+			if (result === undefined) {
+				result = walkOwnAny(type, depth);
+				byDepth[depth] = result;
+			}
+			return result;
+		};
+
+		/**
+		 * `hasOwnAny`'s walk, once per type and depth.
+		 * @param {ts.Type} type the type
+		 * @param {number} depth how deep the walk is
+		 * @returns {boolean} true when it does
+		 */
+		const walkOwnAny = (type, depth) => {
 			if (depth > 8) return mentionsAny(printType(type));
 			// A built-in alias before its union: `IteratorResult<T, TReturn = any>` defaults its own `any`.
 			if (type.aliasSymbol && isBuiltinSymbol(type.aliasSymbol)) {
@@ -629,7 +657,12 @@ for (const [sourceFile, typeChecker, program] of sourceFiles) {
 				return false;
 			}
 			let { initializer } = parent;
-			while (initializer && ts.isParenthesizedExpression(initializer)) {
+			// A JSDoc `@type` cast on the parentheses types the array; plain ones do not.
+			while (
+				initializer &&
+				ts.isParenthesizedExpression(initializer) &&
+				!ts.getJSDocTypeTag(initializer)
+			) {
 				initializer = initializer.expression;
 			}
 			return Boolean(
@@ -637,89 +670,6 @@ for (const [sourceFile, typeChecker, program] of sourceFiles) {
 				ts.isArrayLiteralExpression(initializer) &&
 				initializer.elements.length === 0 &&
 				!declaresType(parent)
-			);
-		};
-
-		/**
-		 * Tells whether a declaration states a type in this project's own source.
-		 * @param {ts.Declaration} declaration the declaration
-		 * @returns {boolean} true when it does
-		 */
-		const declaresOwnType = (declaration) =>
-			!declaration.getSourceFile().isDeclarationFile &&
-			declaresType(declaration);
-
-		/**
-		 * Tells whether an unannotated parameter or destructured binding takes its
-		 * type from one this project declares: a callback's parameter from the
-		 * signature it is passed to, a binding from the property it reads.
-		 * @param {ts.Declaration} declaration the declaration
-		 * @returns {boolean} true when the type it takes is declared
-		 */
-		const takesDeclaredType = (declaration) => {
-			if (ts.isParameter(declaration)) {
-				const fn = declaration.parent;
-				if (!ts.isArrowFunction(fn) && !ts.isFunctionExpression(fn)) {
-					return false;
-				}
-				const contextualType = typeChecker.getContextualType(fn);
-				if (!contextualType) return false;
-				const index = fn.parameters.indexOf(declaration);
-				const signatures = contextualType.getCallSignatures();
-				return (
-					signatures.length > 0 &&
-					signatures.every((signature) => {
-						const { parameters } = signature;
-						const parameter =
-							parameters[Math.min(index, parameters.length - 1)];
-						const declarations = parameter && parameter.getDeclarations();
-						return Boolean(
-							declarations &&
-							declarations.length > 0 &&
-							declarations.every(declaresOwnType)
-						);
-					})
-				);
-			}
-			if (ts.isBindingElement(declaration) && !declaration.initializer) {
-				const key = declaration.propertyName || declaration.name;
-				if (!ts.isIdentifier(key)) return false;
-				const property = typeChecker
-					.getTypeAtLocation(declaration.parent)
-					.getProperty(key.text);
-				const declarations = property && property.getDeclarations();
-				return Boolean(
-					declarations &&
-					declarations.length > 0 &&
-					declarations.every(declaresOwnType)
-				);
-			}
-			return false;
-		};
-
-		/**
-		 * Tells whether an identifier's `any` is stated by a declaration, such as
-		 * an `EXPECTED_ANY` the escape-hatch rows already count, not inferred.
-		 * @param {ts.Node} node the identifier
-		 * @returns {boolean} true when every declaration of its symbol states a type
-		 */
-		const isDeclaredAny = (node) => {
-			const symbol =
-				declaredProperty(node) ||
-				(ts.isShorthandPropertyAssignment(node.parent)
-					? typeChecker.getShorthandAssignmentValueSymbol(node.parent)
-					: typeChecker.getSymbolAtLocation(node)) ||
-				(ts.isPropertyAccessExpression(node.parent) && node.parent.name === node
-					? typeChecker.getSymbolAtLocation(node.parent)
-					: undefined);
-			const declarations = symbol && symbol.getDeclarations();
-			return Boolean(
-				declarations &&
-				declarations.length > 0 &&
-				declarations.every(
-					(declaration) =>
-						declaresType(declaration) || takesDeclaredType(declaration)
-				)
 			);
 		};
 
@@ -834,30 +784,49 @@ for (const [sourceFile, typeChecker, program] of sourceFiles) {
 			}
 			const signature = typeChecker.getResolvedSignature(node);
 			if (!signature) return false;
-			const type = typeChecker.getTypeAtLocation(node);
+			// An optional call adds `undefined` to what the call returns.
+			const type = typeChecker.getNonNullableType(
+				typeChecker.getTypeAtLocation(node)
+			);
+			const { declaration } = signature;
 			const { target } =
 				/** @type {ts.Signature & { target?: ts.Signature }} */ (signature);
+			// A type argument written in the call is counted where it is written.
+			const written = node.typeArguments ? node.typeArguments.length : 0;
 			if (target) {
+				// An optional call's target has its type parameters instantiated, so
+				// read them, and the return type naming them, off the declaration.
+				const generic =
+					declaration !== undefined && ts.isFunctionLike(declaration)
+						? typeChecker.getSignatureFromDeclaration(declaration) || target
+						: target;
 				return Boolean(
-					target.typeParameters &&
+					generic.typeParameters &&
+					generic.typeParameters.length > written &&
 					setsParameterToAny(
-						new Set(target.typeParameters),
-						typeChecker.getReturnTypeOfSignature(target),
+						new Set(generic.typeParameters.slice(written)),
+						typeChecker.getReturnTypeOfSignature(generic),
 						type,
 						0
 					)
 				);
 			}
 			// `new Map()` takes lib's `new (): Map<any, any>`, which has no type parameter.
-			const { declaration } = signature;
+			// `Array(5)` takes lib's `(arrayLength?: number): any[]` alike, however
+			// the call names `Array`.
 			return (
-				ts.isNewExpression(node) &&
+				(ts.isNewExpression(node) ||
+					(declaration !== undefined &&
+						program.isSourceFileDefaultLibrary(declaration.getSourceFile()) &&
+						ts.isInterfaceDeclaration(declaration.parent) &&
+						declaration.parent.name.text === "ArrayConstructor")) &&
+				written === 0 &&
 				declaration !== undefined &&
 				declaration.getSourceFile().isDeclarationFile &&
 				isTypeReference(type) &&
 				typeChecker
 					.getTypeArguments(type)
-					.some((argument) => Boolean(argument.flags & ts.TypeFlags.Any))
+					.some((argument) => argument.flags & ts.TypeFlags.Any)
 			);
 		};
 
@@ -994,20 +963,17 @@ for (const [sourceFile, typeChecker, program] of sourceFiles) {
 					}
 				};
 				rep.s[statementIndex] = isTyped ? typeText.length : 0;
-				if (!isTyped && untyped) {
-					untyped.push({
-						line: line + 1,
-						name: node.getText(sourceFile),
-						type: typeText
-					});
-				}
+				// An identifier that only holds an `any` written elsewhere is not
+				// untyped: the `any` row counts that `any` where it is written.
 				if (
 					!isTyped &&
-					inferredAny &&
-					((type.flags & ts.TypeFlags.Any && !isDeclaredAny(node)) ||
-						isUntypedEmptyArray(node))
+					untyped &&
+					// Under `noImplicitAny`, TypeScript itself refuses an identifier whose
+					// `any` no one wrote, so one holding `any` holds a written one. This
+					// relies on the tree passing `yarn lint:types`, which CI's lint job checks.
+					isUntypedEmptyArray(node)
 				) {
-					inferredAny.push({
+					untyped.push({
 						line: line + 1,
 						name: node.getText(sourceFile)
 					});
@@ -1016,7 +982,7 @@ for (const [sourceFile, typeChecker, program] of sourceFiles) {
 			}
 
 			if (
-				inferredAny &&
+				untyped &&
 				(ts.isNewExpression(node) || ts.isCallExpression(node)) &&
 				fillsTypeArgumentWithAny(node)
 			) {
@@ -1025,7 +991,7 @@ for (const [sourceFile, typeChecker, program] of sourceFiles) {
 					node.getStart()
 				);
 				const callee = node.expression.getText(sourceFile);
-				inferredAny.push({
+				untyped.push({
 					line: line + 1,
 					name: ts.isNewExpression(node) ? `new ${callee}()` : `${callee}()`
 				});
@@ -1092,6 +1058,30 @@ const isInBound = (node) => {
 };
 
 /**
+ * Returns whether a type node is the whole type of a `catch` clause's
+ * variable, as `catch (error: unknown)` or a JSDoc `@type` on it writes it:
+ * what a `throw` hands on, which any value may be, so `unknown` is its real
+ * type, as `ThrownValue` is.
+ * @param {ts.Node} node the type node
+ * @returns {boolean} whether it types a caught value
+ */
+const isCaughtType = (node) => {
+	let { parent } = node;
+	if (parent && ts.isJSDocTypeExpression(parent)) {
+		const tag = parent.parent;
+		if (!tag || !ts.isJSDocTypeTag(tag) || !tag.parent) return false;
+		// A JSDoc comment hangs off the declaration it documents.
+		parent = tag.parent.parent;
+	}
+	return Boolean(
+		parent &&
+		ts.isVariableDeclaration(parent) &&
+		parent.parent &&
+		ts.isCatchClause(parent.parent)
+	);
+};
+
+/**
  * Returns the escape hatch a type node writes, as the type it stands for and
  * its spelling. An `object` constraining or testing a type, as in
  * `@template {object} T`, says only that it is no primitive.
@@ -1107,7 +1097,7 @@ const escapeHatchOf = (node) => {
 		case ts.SyntaxKind.JSDocUnknownType:
 			return { kind: "any", spelling: "?" };
 		case ts.SyntaxKind.UnknownKeyword:
-			return isInBound(node)
+			return isInBound(node) || isCaughtType(node)
 				? undefined
 				: { kind: "unknown", spelling: "unknown" };
 		case ts.SyntaxKind.ObjectKeyword:
@@ -1166,7 +1156,7 @@ const findEscapeHatches = (source, file) => {
 		}
 		// JSDoc hangs off the node it documents rather than being one of its children.
 		const { jsDoc } = /** @type {ts.Node & { jsDoc?: ts.JSDoc[] }} */ (node);
-		if (jsDoc) for (const comment of jsDoc) visit(comment);
+		for (const comment of jsDoc || []) visit(comment);
 		ts.forEachChild(node, visit);
 	};
 	visit(sourceFile);
@@ -1227,9 +1217,6 @@ const addCount = (byFile, file, column, count) => {
 	const counts = (byFile[file] = byFile[file] || {});
 	counts[column] = (counts[column] || 0) + count;
 };
-for (const [file, spots] of Object.entries(inferredAnyByFile)) {
-	addCount(headCounts, file, "any", spots.length);
-}
 for (const [file, spots] of Object.entries(untypedByFile)) {
 	addCount(headCounts, file, "untyped", spots.length);
 }
@@ -1333,7 +1320,7 @@ for (const fileReport of Object.values(coverageReport)) {
  */
 const countCell = (head, baseCount) => {
 	const change = baseCount === undefined ? 0 : head - baseCount;
-	if (change === 0) return head === 0 ? "" : `${head}`;
+	if (change === 0) return head === 0 ? "" : String(head);
 	return `${head} (${formatChange(change)})`;
 };
 
@@ -1352,10 +1339,10 @@ for (const column of COLUMNS) {
 	}
 }
 report +=
-	"\n`any` counts `EXPECTED_ANY`, a written `any` and the `any` TypeScript infers where no type is written, such as `const map = new Map()` or `const list = []`. `unknown` counts a written `unknown`; `ThrownValue`, the `unknown` a `throw` or a rejected promise hands on, is left out. `object` counts `EXPECTED_OBJECT` and `Object`, `Function` counts `EXPECTED_FUNCTION`. Untyped counts the identifiers whose type is or holds `any`, wherever it comes from; the `any` TypeScript's built-in lib and Node.js's `@types/node` write in their own signatures, such as the replacer of `String#replace` or a stream's `chunk`, is left out, and so is the open fallback beside declared fields, such as `KnownBuildInfo & Record<string, any>`, though reading a key no field declares is counted.\n";
+	"\n`any` counts `EXPECTED_ANY`, a written `any` and JSDoc's `*` and `?` for any type. `unknown` counts a written `unknown`; `ThrownValue`, the `unknown` a `throw` or a rejected promise hands on, is left out, as is an `unknown` typing a `catch` clause's variable. `object` counts `EXPECTED_OBJECT` and `Object`, `Function` counts `EXPECTED_FUNCTION`. Untyped counts the `any` TypeScript infers where no type is written: a type argument a call leaves to inference that comes out `any`, whether a lib signature defaults it, as in `const map = new Map()` and `Array(5)`, or a generic call infers it from an `any` argument; and `const list = []`. An identifier that only holds an `any` written in the project's files is not counted again, as the `any` row counts it where it is written; an `any` a lib signature returns, such as `JSON.parse`'s, is counted in neither row.\n";
 if (base && !baseCountsFile) {
 	report +=
-		"\nThe base's inferred `any` and untyped identifiers were not counted, as `--base-counts` was not given.\n";
+		"\nThe base's untyped identifiers were not counted, as `--base-counts` was not given.\n";
 }
 
 const header = `| File | Typed lines | ${COLUMNS.map((column) =>
@@ -1394,17 +1381,10 @@ const spotsOf = (file, wanted = () => true) => {
 			`\`${kind}\`${spelling === kind ? "" : ` (\`${spelling}\`)`}`
 		]);
 	}
-	for (const { line, name } of wanted("any")
-		? inferredAnyByFile[file] || []
-		: []) {
-		items.push([line, `\`any\` (inferred) \`${name}\``]);
-	}
-	for (const { line, name, type } of wanted("untyped")
+	for (const { line, name } of wanted("untyped")
 		? untypedByFile[file] || []
 		: []) {
-		const shown =
-			type && type.length > 100 ? `${type.slice(0, 100)}…` : type || "";
-		items.push([line, `untyped \`${name}\`: \`${shown.replace(/`/g, "'")}\``]);
+		items.push([line, `untyped \`${name}\``]);
 	}
 	return items
 		.sort((a, b) => a[0] - b[0])

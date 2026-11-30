@@ -14,7 +14,8 @@ import { simpleGit } from "simple-git";
  * 	BenchmarkWorkerMethods
  * } from "./harness/benchmark/benchmark.worker.mjs"
  */
-/** @typedef {import("jest-worker").JestWorkerFarm<BenchmarkWorkerMethods>} BenchmarkWorker */
+/** @import { JestWorkerFarm } from "jest-worker" */
+/** @typedef {JestWorkerFarm<BenchmarkWorkerMethods>} BenchmarkWorker */
 
 /**
  * @typedef {object} Baseline
@@ -281,7 +282,9 @@ class BenchmarkRunner {
 
 		try {
 			await fs.mkdir(baselinesPath, { recursive: true });
-		} catch (_err) {} // eslint-disable-line no-empty
+		} catch (_err) {
+			// cloning the baselines below reports a missing directory
+		}
 
 		/** @type {Baseline[]} */
 		const baselines = [];
@@ -302,7 +305,9 @@ class BenchmarkRunner {
 
 				try {
 					await fs.mkdir(baselinePath);
-				} catch (_err) {} // eslint-disable-line no-empty
+				} catch (_err) {
+					// it exists from an earlier run
+				}
 
 				const gitIndex = path.resolve(rootPath, ".git/index");
 				const index = await fs.readFile(gitIndex);
@@ -316,7 +321,7 @@ class BenchmarkRunner {
 					baselineRevision
 				]);
 
-				await git.raw(["reset", "--soft", prevHead.split("\n")[0]]);
+				await git.raw(["reset", "--soft", prevHead.split("\n", 1)[0]]);
 				await fs.writeFile(gitIndex, index);
 			} finally {
 				baselines.push({
@@ -462,7 +467,7 @@ class BenchmarkRunner {
 				continue;
 			}
 
-			const options = await import(`${pathToFileURL(optionsPath)}`);
+			const options = await import(pathToFileURL(optionsPath).href);
 
 			if (typeof options.setup !== "undefined") {
 				await options.setup();
@@ -500,7 +505,7 @@ class BenchmarkRunner {
 
 			try {
 				const registerBenchmarks = await import(
-					`${pathToFileURL(benchmarkPath)}`
+					pathToFileURL(benchmarkPath).href
 				);
 
 				registerBenchmarks.default({

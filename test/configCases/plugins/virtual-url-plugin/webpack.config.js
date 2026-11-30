@@ -4,11 +4,13 @@ const fs = require("fs");
 const path = require("path");
 const webpack = require("../../../../");
 
+/** @import { Configuration } from "webpack" */
+
 const { VirtualUrlPlugin } = webpack.experiments.schemes;
 
 const watchDir = path.join(__dirname, "./routes");
 
-/** @type {import("webpack").Configuration} */
+/** @type {Configuration} */
 const config = {
 	plugins: [
 		new VirtualUrlPlugin({
@@ -16,7 +18,7 @@ const config = {
 				const files = fs.readdirSync(watchDir);
 				return `
 					export const routes = {
-						${files.map((key) => `${key.split(".")[0]}: () => import('./routes/${key}')`).join(",\n")}
+						${files.map((key) => `${key.split(".", 1)[0]}: () => import('./routes/${key}')`).join(",\n")}
 					}
 				`;
 			},

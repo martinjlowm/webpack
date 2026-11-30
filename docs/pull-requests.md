@@ -160,12 +160,45 @@ Make sure to read our AI policy (https://github.com/webpack/governance/blob/main
 
 Answers (one sentence is often enough):
 
-- **Summary**: motivation and the problem solved; link the issue (`Closes #…` / `Fixes #…` when the PR resolves it, `Refs #…` when it only relates). **For a fix or improvement, show a real before/after** where one exists: the input and what changed (output, gzip size, memory or CPU) as a short code block or two-row table from an actual run, never invented.
+- **Summary**: motivation and the problem solved; link the issue (`Closes #…` / `Fixes #…` when the PR resolves it, `Refs #…` when it only relates). **For a fix or improvement, show a real before/after** where one exists: the input and what changed (output, gzip size, memory or CPU) as a short code block or two-row table from an actual run, never invented ([shape](#summary-by-example)).
 - **What kind of change…**: one of fix, feat, refactor, perf, test, chore, ci, build, style, revert, docs.
 - **Did you add tests…**: yes/no + which files.
 - **Breaking change**: yes/no + migration path if yes.
 - **Documentation**: doc updates, or `n/a`.
 - **Use of AI**: that AI was used and how; omitting or misrepresenting it can get the PR closed per the AI policy.
+
+### Summary by example
+
+A **Summary** for a fix or improvement, and a reply that reports one, shows each change instead of describing it. Per change:
+
+1. **Heading**: what was wrong, in plain words, numbered when there are several.
+2. **Input**: the real code or configuration that hits it, as small as still shows it.
+3. **Before → after**: what each side produced, from actual runs (output, error, size); never invented.
+4. **Note** (only when needed): limits, what wasn't verified, what waits on a decision.
+
+Merge changes that share an input, and leave out a change with nothing to show (say so in one line instead). For example:
+
+````markdown
+**1. A URL with a non-ASCII character in a windows-1252 page**
+
+```html
+<img src="./€.svg" />
+```
+
+- Before: the build failed; the `€` byte was read as another character, so the file wasn't found.
+- After: `<img src="0e15be1ea86afc9b4529.svg">`
+
+**2. A tag a plugin adds with a character the page's encoding lacks**
+
+```json
+{ "tag": "meta", "attrs": { "content": "日" } }
+```
+
+- Before: `<meta content="å">`
+- After: `<meta content="&#x65e5;">`
+
+Note: on Node.js 20 the new test is skipped, as its windows-1252 decoder reads byte 0x80 as U+0080.
+````
 
 ## After push — verify PR body
 
@@ -175,7 +208,9 @@ After every `git push` of a new branch, check whether a PR was auto-created (web
 
 > [!REQUIRED]
 
-**Subscribe to every PR you open** (`subscribe_pr_activity`) as the last step of opening it, without asking: [green checks](#after-opening-the-pr--every-check-ends-green) and [the automated reviews](#after-opening-the-pr--wait-for-the-automated-reviews) need the session awake. Unsubscribe once both are done or the requester says stop: a PR waiting only on human review needs no live session, since every wake re-reads the whole session and a message from the requester brings it back. No `send_later` check-ins on top: GitHub delivers CI results, reviews and the merge. On a wake, load every deferred tool it needs in one `ToolSearch` call (`select:a,b,c`).
+**Subscribe to every PR you open** (`subscribe_pr_activity`) as the last step of opening it, without asking: [green checks](#after-opening-the-pr--every-check-ends-green) and [the automated reviews](#after-opening-the-pr--wait-for-the-automated-reviews) need the session awake. Unsubscribe once both are done or the requester says stop: a PR waiting only on human review needs no live session, since every wake re-reads the whole session and a message from the requester brings it back. No `send_later` check-ins on top: GitHub delivers CI results, reviews and the merge.
+
+**A missing wake is not a green check.** A runner that dies mid-job, a failure while the session is compacted or a lost delivery can leave a red check that never wakes you. So read the check runs and commit statuses (`pull_request_read` `get_check_runs` and `get_status`; Codecov reports only as a status) on the head of every open PR you own at three points: before starting other work, before stacking on that PR, and before ending a turn. A red one found there is handled then, as [below](#after-opening-the-pr--every-check-ends-green). On a wake, load every deferred tool it needs in one `ToolSearch` call (`select:a,b,c`).
 
 Don't, unasked, **rebase or merge the base branch into the PR**: maintainers usually land PRs through their own pipeline. Being behind `main` isn't a defect; updating it unasked rewrites history their pipeline was about to handle, restarts every check and can drop an approval. Do it when the requester asks or the PR is reported genuinely un-mergeable, and say which applies before pushing. Pushing your own commits for work the requester asked for is free; anything changing how the PR gets landed needs asking.
 
@@ -197,7 +232,7 @@ Anything naming a possible bug, regression or improvement is investigated, whoev
 
 **The target is every check green.** A red check is never something to explain, defer or wait out; no wake on one ends without a pushed commit or a reply naming the blocker, and "that one isn't important" is not your call.
 
-- **A check that failed once is re-run before it's believed.** Infrastructure fails (a runner dies, a fetch times out, an engine crashes on its own bug; the tell is a job reporting every test passing, then dying anyway). Re-run the failing job once; **if it fails the same way, it is real**: root-cause and fix it, unless the job died before any test ran (checkout, install, runner loss): then report it in the session (posting needs the requester's OK, [above](#writing-on-github--ask-first)) and move on. No more re-runs; never skip or disable a test to get green.
+- **A check that failed once is re-run before it's believed.** Infrastructure fails (a runner dies, a fetch times out, an engine crashes on its own bug; the tell is a job reporting every test passing, then dying anyway). Re-run the failing job once; **if it fails the same way, it is real**: root-cause and fix it, unless the job died before any test ran (checkout, install, runner loss): then report it in the session (posting needs the requester's OK, [above](#writing-on-github--ask-first)) and move on. No more re-runs; never skip or disable a test to get green. GitHub refuses a re-run while the run still has queued jobs (`This workflow is already running`): say so once and re-run as soon as the run completes.
 - **One that reproduces locally is never re-run and shrugged at**: it's your failure until a run on unmodified `main` proves otherwise.
 
 Read the failing job's log ([how](../AGENTS.md#read-ci-rather-than-re-running-it)), reproduce **only the named case**, fix the cause, re-run that case, then push; never re-run the whole job to find what the log already says. Two recurring failures:

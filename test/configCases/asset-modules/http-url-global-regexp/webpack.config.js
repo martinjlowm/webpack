@@ -5,13 +5,13 @@ const {
 		schemes: { HttpUriPlugin }
 	}
 } = require("../../../../");
-const ServerPlugin = require("../http-url/server");
 
-/** @type {import("../../../../").Configuration} */
+/** @import { Configuration } from "../../../../" */
+
+/** @type {Configuration} */
 module.exports = {
 	mode: "development",
 	plugins: [
-		new ServerPlugin(9991),
 		new HttpUriPlugin({
 			allowedUris: [/^http:\/\/localhost:9991\//g],
 			upgrade: false,

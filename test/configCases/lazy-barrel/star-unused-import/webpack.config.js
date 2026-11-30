@@ -1,14 +1,14 @@
 "use strict";
 
 const path = require("path");
-const createLazyBarrelTest = require("../_helpers/createLazyBarrelTest");
+const createLazyMakeTest = require("../_helpers/createLazyMakeTest");
 
-/** @import { NormalModule } from "../../../../" */
+/** @import { NormalModule, Configuration } from "../../../../" */
 
 /**
  * @param {boolean} sideEffects whether to honor the package's sideEffects flag
  * @param {boolean} concatenateModules whether to concatenate modules
- * @returns {import("../../../../").Configuration} configuration
+ * @returns {Configuration} configuration
  */
 const config = (sideEffects, concatenateModules) => ({
 	name: `side-effects-${sideEffects}-concatenation-${concatenateModules}`,
@@ -52,7 +52,7 @@ const config = (sideEffects, concatenateModules) => ({
 	]
 });
 
-module.exports = createLazyBarrelTest(
+module.exports = createLazyMakeTest(
 	[],
 	[config(true, false), config(true, true), config(false, false)]
 );

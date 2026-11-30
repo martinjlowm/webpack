@@ -1,6 +1,8 @@
 "use strict";
 
-/** @type {import("../../../../").Configuration} */
+/** @import { Configuration } from "../../../../" */
+
+/** @type {Configuration} */
 module.exports = {
 	target: ["browserslist"],
 	plugins: [
@@ -15,6 +17,8 @@ module.exports = {
 			  "deferImport": false,
 			  "destructuring": true,
 			  "document": false,
+			  "domAppendRemove": false,
+			  "domIterable": false,
 			  "dynamicImport": true,
 			  "dynamicImportInWorker": true,
 			  "forOf": true,
@@ -29,6 +33,7 @@ module.exports = {
 			  "modulePreload": false,
 			  "nodeBuiltinModuleGetter": true,
 			  "nodePrefixForCoreModules": true,
+			  "objectAssign": true,
 			  "optionalChaining": true,
 			  "sourceImport": false,
 			  "spread": true,

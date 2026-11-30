@@ -1,5 +1,7 @@
 "use strict";
 
+/** @import { Compiler, MultiCompiler, Stats, MultiStats, Configuration, FileCacheOptions, Compilation } from "../../" */
+
 require("../helpers/warmup-webpack");
 
 /** @typedef {Record<string, EXPECTED_ANY>} Env */
@@ -16,7 +18,7 @@ require("../helpers/warmup-webpack");
  * @property {boolean=} noTests
  * @property {boolean=} restartCompiler close the compiler after each step and start a new one
  * @property {boolean=} strictWatchDependencies require identical dependency sets for history-independent fixtures
- * @property {((error: Error, compiler: import("../../").Compiler | import("../../").MultiCompiler) => void | Promise<void>)=} watchError check a watch or comparison error and request recovery on the same compiler
+ * @property {((error: Error, compiler: Compiler | MultiCompiler) => void | Promise<void>)=} watchError check a watch or comparison error and request recovery on the same compiler
  * @property {string=} skipFreshAssetContent reason asset contents depend on build history
  * @property {string=} skipFreshWarnings reason warnings depend on build history
  * @property {string=} skipFreshCompilation reason an independent compilation cannot reproduce this case
@@ -48,6 +50,32 @@ const START_DELAY = 100;
 const AGGREGATE_TIMEOUT = 50;
 const RETOUCH_DELAY = 1000;
 const RETOUCH_LIMIT = 5;
+// how often a suspended watching checks whether its watcher received the step
+const RECEIVE_INTERVAL = 10;
+
+// A step's file lands whole: written in place, a watcher could read it truncated, or
+// see the truncation and the write as two changes and rebuild once more. Staged
+// beside the suites' sources, on their file system and outside what they watch.
+const STAGING_DIRECTORY = path.join(testRootDirectory, "js", ".watch-staging");
+let staged = 0;
+
+/**
+ * Replace a file with its next content in one rename, or write it in place where the
+ * file system refuses, as Windows does while the file is open.
+ * @param {string} file the file
+ * @param {Buffer} content its next content
+ */
+function writeWhole(file, content) {
+	fs.mkdirSync(STAGING_DIRECTORY, { recursive: true });
+	const staging = path.join(STAGING_DIRECTORY, `${process.pid}-${staged++}`);
+	fs.writeFileSync(staging, content);
+	try {
+		fs.renameSync(staging, file);
+	} catch (_err) {
+		fs.unlinkSync(staging);
+		fs.writeFileSync(file, content);
+	}
+}
 
 /**
  * @param {string} src src
@@ -71,16 +99,16 @@ function copyDiff(src, dest, initial, changed) {
 				fs.unlinkSync(destFile);
 			} else if (/^DELETE_DIRECTORY\s*$/.test(content.toString("utf8"))) {
 				rimraf.sync(destFile);
-			} else {
+			} else if (initial) {
 				fs.writeFileSync(destFile, content);
-				if (initial) {
-					const longTimeAgo = Date.now() - 1000 * 60 * 60 * 24;
-					fs.utimesSync(
-						destFile,
-						Date.now() - longTimeAgo,
-						Date.now() - longTimeAgo
-					);
-				}
+				const longTimeAgo = Date.now() - 1000 * 60 * 60 * 24;
+				fs.utimesSync(
+					destFile,
+					Date.now() - longTimeAgo,
+					Date.now() - longTimeAgo
+				);
+			} else {
+				writeWhole(destFile, content);
 			}
 		}
 	}
@@ -160,7 +188,7 @@ const describeCases = (config) => {
 							testName
 						);
 						const testDirectory = path.join(casesPath, category.name, testName);
-						/** @type {import("../../").Compiler | import("../../").MultiCompiler | undefined} */
+						/** @type {Compiler | MultiCompiler | undefined} */
 						let watchedCompiler;
 						/** @type {Promise<Error | null | undefined> | undefined} */
 						let closing;
@@ -185,7 +213,7 @@ const describeCases = (config) => {
 							}
 							return closing;
 						};
-						/** @type {{ name: string, done?: boolean, stats?: import("../../").Stats | import("../../").MultiStats, it?: EXPECTED_ANY, getNumberOfTests?: () => number }[]} */
+						/** @type {{ name: string, done?: boolean, comparing?: boolean, lateHash?: string, stats?: Stats | MultiStats, it?: EXPECTED_ANY, getNumberOfTests?: () => number }[]} */
 						const runs = fs
 							.readdirSync(testDirectory)
 							.sort()
@@ -238,7 +266,7 @@ const describeCases = (config) => {
 								});
 							}
 							const applyConfig = (
-								/** @type {import("../../").Configuration} */ options,
+								/** @type {Configuration} */ options,
 								/** @type {number} */ idx
 							) => {
 								if (!options.mode) options.mode = "development";
@@ -277,15 +305,15 @@ const describeCases = (config) => {
 								}
 								if (
 									options.cache &&
-									/** @type {import("../../").FileCacheOptions} */ (
+									/** @type {FileCacheOptions} */ (
 										options.cache
 									).type === "filesystem"
 								) {
 									const cacheDirectory = path.join(tempDirectory, ".cache");
-									/** @type {import("../../").FileCacheOptions} */ (
+									/** @type {FileCacheOptions} */ (
 										options.cache
 									).cacheDirectory = cacheDirectory;
-									/** @type {import("../../").FileCacheOptions} */ (
+									/** @type {FileCacheOptions} */ (
 										options.cache
 									).name = `config-${idx}`;
 								}
@@ -322,7 +350,7 @@ const describeCases = (config) => {
 							} else {
 								applyConfig(options, 0);
 							}
-							/** @returns {Promise<import("../../").Configuration[]>} independent configurations */
+							/** @returns {Promise<Configuration[]>} independent configurations */
 							const createFreshOptions = async () => {
 								const freshOptions = fs.existsSync(configPath)
 									? await prepareOptions(loadWatchConfig(configPath), {
@@ -364,21 +392,46 @@ const describeCases = (config) => {
 							// builds started so far, and how many had started when the step was written
 							const buildCount = { started: 0, beforeStep: 0 };
 							// the same per child compiler, whose stats stay its last build's until it rebuilds
-							/** @type {Map<import("../../").Compiler, number>} */
+							/** @type {Map<Compiler, number>} */
 							const childBuilds = new Map();
-							/** @type {Map<import("../../").Compiler, number>} */
+							/** @type {Map<Compiler, number>} */
 							let childBuildsBeforeStep = new Map();
 							// watched files the current step changed, kept after builds report them
 							/** @type {Set<string>} */
 							let stepChanges = new Set();
-							/** @type {Map<import("../../").Compiler, import("../../").Compilation>} */
+							// changes and removals the watchers delivered since the current step was written
+							/** @type {Set<string>} */
+							let receivedChanges = new Set();
+							/** @type {Map<Compiler, Compilation>} */
 							const lastChildCompilations = new Map();
 							// each child's stats from the builds of the current step
-							/** @type {Map<import("../../").Compiler, import("../../").Stats>} */
+							/** @type {Map<Compiler, Stats>} */
 							let stepStats = new Map();
 							// each child's changed and removed files over the builds of the current step
-							/** @type {Map<import("../../").Compiler, Set<string>>} */
+							/** @type {Map<Compiler, Set<string>>} */
 							let stepReports = new Map();
+
+							/**
+							 * Adds what a child's last build reported to the current step's reports.
+							 * @param {Compiler} child child compiler
+							 * @returns {void}
+							 */
+							const recordStepReports = (child) => {
+								// a child yet to rebuild still shows its last build's reports
+								if (
+									(childBuilds.get(child) || 0) <=
+									(childBuildsBeforeStep.get(child) || 0)
+								) {
+									return;
+								}
+								let reported = stepReports.get(child);
+								if (reported === undefined) {
+									reported = new Set();
+									stepReports.set(child, reported);
+								}
+								for (const file of child.modifiedFiles || []) reported.add(file);
+								for (const file of child.removedFiles || []) reported.add(file);
+							};
 
 							const currentWatchStepModule = require("../helpers/currentWatchStep");
 
@@ -432,8 +485,48 @@ const describeCases = (config) => {
 							}
 
 							/**
+							 * Describes where the step's unreported changes went, for the failure message.
+							 * @param {Compiler[]} compilers watched compilers
+							 * @returns {string} each child's builds, reports and watcher state
+							 */
+							const describeUnseenChanges = (compilers) =>
+								[
+									...compilers.map((child, index) => {
+										const { watching } = child;
+										const watcher =
+											watching && (watching.watcher || watching.pausedWatcher);
+										const info = watcher && watcher.getInfo && watcher.getInfo();
+										return `child ${index}: ${JSON.stringify({
+											builds:
+												(childBuilds.get(child) || 0) -
+												(childBuildsBeforeStep.get(child) || 0),
+											reported: [...(stepReports.get(child) || [])],
+											watching: watching && {
+												running: watching.running,
+												invalid: watching.invalid,
+												suspended: watching.suspended,
+												blocked: watching.blocked,
+												watcher: watching.watcher
+													? "active"
+													: watching.pausedWatcher
+														? "paused"
+														: "none"
+											},
+											pending: info && {
+												changes: [...(info.changes || [])],
+												removals: [...(info.removals || [])]
+											}
+										})}`;
+									}),
+									// only a case that recovers from errors records what was delivered
+									...(testConfig.watchError
+										? [`delivered: ${JSON.stringify([...receivedChanges])}`]
+										: [])
+								].join("\n");
+
+							/**
 							 * Gives the watcher a new mtime for each change no build reported while idle.
-							 * @param {import("../../").Compiler[]} compilers watched compilers
+							 * @param {Compiler[]} compilers watched compilers
 							 * @param {number} retries re-touches left before the step fails
 							 */
 							const retouchUnseenChanges = (compilers, retries) => {
@@ -450,8 +543,20 @@ const describeCases = (config) => {
 									if (retries === 0) {
 										return fail(
 											new Error(
-												`No build reported the change to ${[...unseenChanges].join(", ")}`
+												`No build reported the change to ${[...unseenChanges].join(", ")} in step ${run.name}\n${describeUnseenChanges(compilers)}`
 											)
+										);
+									}
+									for (const child of compilers) {
+										const { watching } = child;
+										const compilation = lastChildCompilations.get(child);
+										if (!watching || !watching.suspended || !compilation) continue;
+										// a watch the OS dropped under load reports no re-touch either: a new
+										// watcher from the last start time reports every change since then
+										watching.watch(
+											compilation.fileDependencies,
+											compilation.contextDependencies,
+											compilation.missingDependencies
 										);
 									}
 									// macOS can drop a change event entirely
@@ -481,6 +586,77 @@ const describeCases = (config) => {
 								}, RETOUCH_DELAY);
 							};
 
+							/**
+							 * Resumes the watchings once their watchers received every pending change.
+							 * @param {NonNullable<Compiler["watching"]>[]} watchings suspended watchings
+							 * @param {Set<string>} pending changes of the step not received yet
+							 */
+							const resumeWhenReceived = (watchings, pending) => {
+								if (failed) return;
+								const received = [...receivedChanges];
+								for (const watching of watchings) {
+									// a paused watcher still collects what arrives after its last report
+									const watcher = watching.watcher || watching.pausedWatcher;
+									if (!watcher || !watcher.getInfo) continue;
+									const { changes, removals } = watcher.getInfo();
+									received.push(...(changes || []), ...(removals || []));
+								}
+								const compilations = [...lastChildCompilations.values()];
+								for (const file of pending) {
+									// a file watched itself is not seen through its directory, which
+									// reports a sibling added next to it before the file's own change
+									const exact = compilations.some(({ fileDependencies }) =>
+										fileDependencies.has(file)
+									);
+									if (
+										(exact ? received.includes(file) : isWithin(file, received)) ||
+										received.some((item) => isWithin(item, [file]))
+									) {
+										pending.delete(file);
+									}
+								}
+								if (pending.size > 0) {
+									timer = setTimeout(
+										() => resumeWhenReceived(watchings, pending),
+										RECEIVE_INTERVAL
+									);
+									return;
+								}
+								for (const watching of watchings) watching.resume();
+							};
+
+							/**
+							 * Records each change and removal the compiler's watchers deliver.
+							 * @param {Compiler} child watched compiler
+							 */
+							const recordReceivedChanges = (child) => {
+								const { watchFileSystem } = child;
+								if (!watchFileSystem) return;
+								const watch = watchFileSystem.watch.bind(watchFileSystem);
+								watchFileSystem.watch = (
+									files,
+									directories,
+									missing,
+									startTime,
+									watchOptions,
+									callback,
+									callbackUndelayed
+								) =>
+									watch(
+										files,
+										directories,
+										missing,
+										startTime,
+										watchOptions,
+										(error, fileTimes, contextTimes, changes, removals) => {
+											for (const file of changes || []) receivedChanges.add(file);
+											for (const file of removals || []) receivedChanges.add(file);
+											callback(error, fileTimes, contextTimes, changes, removals);
+										},
+										callbackUndelayed
+									);
+							};
+
 							const startCompiler = () => {
 								try {
 									if (!deprecationTracker) {
@@ -501,7 +677,7 @@ const describeCases = (config) => {
 										compiler instanceof webpack.MultiCompiler
 											? compiler.compilers
 											: [compiler];
-									/** @type {Map<import("../../").Compiler, import("../../").Stats>} */
+									/** @type {Map<Compiler, Stats>} */
 									const latestStats = new Map();
 									for (const child of compilers) {
 										child.hooks.watchRun.tap("WatchTestCasesTest", () => {
@@ -512,6 +688,15 @@ const describeCases = (config) => {
 											{ name: "WatchTestCasesTest", stage: Infinity },
 											assertModuleGraph
 										);
+										if (testConfig.watchError) {
+											recordReceivedChanges(child);
+											// The failed build took the step's changes, and the recovery build
+											// reads none when the watcher delivered them all to the failed one;
+											// read here, before a MultiCompiler's close clears them.
+											child.hooks.failed.tap("WatchTestCasesTest", () =>
+												recordStepReports(child)
+											);
+										}
 									}
 									/**
 									 * @param {Error} error watch or comparison failure
@@ -537,7 +722,7 @@ const describeCases = (config) => {
 										},
 										async (
 											err,
-											/** @type {import("../../").Stats | import("../../").MultiStats | undefined} */ stats
+											/** @type {Stats | MultiStats | undefined} */ stats
 										) => {
 											try {
 												if (failed) return;
@@ -560,7 +745,7 @@ const describeCases = (config) => {
 												// a multi-compiler reports only the children that built since its last
 												// report, so a child built late arrives alone: assert on all of the step
 												if ("stats" in stats) {
-													const children = /** @type {import("../../").Stats[]} */ (
+													const children = /** @type {Stats[]} */ (
 														stats.stats
 													);
 													for (const childStats of children) {
@@ -576,25 +761,15 @@ const describeCases = (config) => {
 												// timeout; a build that missed some reuses the stale cached module,
 												// and the late change starts the build this step's tests wait for
 												/**
-												 * @param {import("../../").Compiler} child child compiler
+												 * @param {Compiler} child child compiler
 												 * @returns {boolean} true, when it built since the step was written
 												 */
 												const builtThisStep = (child) =>
 													(childBuilds.get(child) || 0) >
 													(childBuildsBeforeStep.get(child) || 0);
-												for (const child of compilers) {
-													// a child yet to rebuild still shows its last build's reports
-													if (!builtThisStep(child)) continue;
-													let reported = stepReports.get(child);
-													if (reported === undefined) {
-														reported = new Set();
-														stepReports.set(child, reported);
-													}
-													for (const file of child.modifiedFiles || []) reported.add(file);
-													for (const file of child.removedFiles || []) reported.add(file);
-												}
+												for (const child of compilers) recordStepReports(child);
 												/**
-												 * @param {import("../../").Compiler} child child compiler
+												 * @param {Compiler} child child compiler
 												 * @param {string} file a file the step changed
 												 * @returns {boolean} true, when a build of the child this step reported it
 												 */
@@ -636,22 +811,22 @@ const describeCases = (config) => {
 												// a change the build no longer depends on (a deleted import, a context
 												// entry gone when it read the directory) cannot make it stale; a file
 												// created in a context or once missing is seen only through its report
-												const builds = /** @type {import("../../").Stats[]} */ (
+												const builds = /** @type {Stats[]} */ (
 													"stats" in stats ? stats.stats : [stats]
 												);
 												for (const file of unseenChanges) {
 													const exists = fs.existsSync(file);
 													if (
-														!builds.some(
+														builds.every(
 															({ compilation }) =>
-																compilation.fileDependencies.has(file) ||
+																!(compilation.fileDependencies.has(file) ||
 																(exists
 																	? compilation.missingDependencies.has(file) ||
 																		isWithin(file, compilation.contextDependencies)
 																	: [
 																			...compilation.fileDependencies,
 																			...compilation.contextDependencies
-																		].some((item) => isWithin(item, [file])))
+																		].some((item) => isWithin(item, [file]))))
 														)
 													) {
 														unseenChanges.delete(file);
@@ -680,6 +855,15 @@ const describeCases = (config) => {
 												}
 												if (unseenChanges.size > 0) return;
 												clearTimeout(retouchTimer);
+												// a late event can rebuild what the build being compared left stale:
+												// that build's comparison, or the recovery it fails into, decides
+												if (run.comparing) {
+													// the first that differs stays, so a later one cannot hide it
+													if (hash !== lastHash && run.lateHash === undefined) {
+														run.lateHash = hash;
+													}
+													return;
+												}
 												if (run.done && hash === lastHash) return;
 												if (run.done && lastHash !== hash) {
 													throw new Error(
@@ -689,11 +873,21 @@ const describeCases = (config) => {
 												}
 												lastHash = hash;
 												run.done = true;
+												run.comparing = true;
+												run.lateHash = undefined;
 												try {
 													await compare(stats);
 												} catch (error) {
+													run.comparing = false;
 													run.done = false;
 													return handleWatchError(/** @type {Error} */ (error));
+												}
+												run.comparing = false;
+												if (run.lateHash !== undefined) {
+													throw new Error(
+														`Compilation changed but no change was issued ${hash} != ${run.lateHash} (run ${runIdx})\n` +
+															`Triggering change: ${triggeringFilename}`
+													);
 												}
 												if (failed) return;
 												run.stats = stats;
@@ -816,7 +1010,11 @@ const describeCases = (config) => {
 														if (runIdx < runs.length) {
 															run = runs[runIdx];
 															waitMode = true;
-															timer = setTimeout(async () => {
+															/**
+															 * Writes the next step once no build of the last one is running.
+															 * @returns {Promise<void>} the step written, or its retry scheduled
+															 */
+															const writeStep = async () => {
 																try {
 																	if (restartCompiler) {
 																		// closing stores the pack, so the next compiler
@@ -825,7 +1023,33 @@ const describeCases = (config) => {
 																		if (error) throw error;
 																		closing = undefined;
 																	}
+																	// a fatal error stops watching, so no late event rebuilds a failed
+																	// build that missed it: such a case builds a step only once the
+																	// watchers received all of it
+																	/** @type {NonNullable<Compiler["watching"]>[]} */
+																	const suspended = [];
+																	if (
+																		testConfig.watchError &&
+																		!restartCompiler &&
+																		watchedCompiler
+																	) {
+																		for (const child of "compilers" in watchedCompiler
+																			? watchedCompiler.compilers
+																			: [watchedCompiler]) {
+																			if (child.watching) suspended.push(child.watching);
+																		}
+																	}
+																	// a late event of the last step can start a build of its files, whose
+																	// hooks would already see the new step: write it once that build ended
+																	if (
+																		suspended.some((watching) => watching.running || watching.invalid)
+																	) {
+																		timer = setTimeout(writeStep, RECEIVE_INTERVAL);
+																		return;
+																	}
 																	waitMode = false;
+																	for (const watching of suspended) watching.suspend();
+																	receivedChanges = new Set();
 																	/** @type {{ step: string | undefined }} */ (
 																		currentWatchStepModule
 																	).step = run.name;
@@ -910,11 +1134,15 @@ const describeCases = (config) => {
 																			retouchUnseenChanges(children, RETOUCH_LIMIT);
 																		}
 																	}
+																	if (suspended.length > 0) {
+																		resumeWhenReceived(suspended, new Set(unseenChanges));
+																	}
 																	if (restartCompiler) startCompiler();
 																} catch (error) {
 																	fail(/** @type {Error} */ (error));
 																}
-															}, STEP_DELAY);
+															};
+															timer = setTimeout(writeStep, STEP_DELAY);
 														} else {
 															const deprecations =
 																/** @type {NonNullable<typeof deprecationTracker>} */ (

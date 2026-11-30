@@ -21,6 +21,17 @@ const NAMES = [
 	"compact",
 	"symbols",
 	"constraints",
+	"optional",
+	"uncommented",
+	"commented",
+	"transforms",
+	"offcanvas",
+	"disjoint",
+	"applied",
+	"arcs",
+	"unknown",
+	"scripts",
+	"lossy",
 	"structure"
 ];
 
@@ -51,6 +62,17 @@ module.exports = {
 				expect(dependent).toContain('opacity="1"');
 				expect(dependent).toContain('d="M000.00 000.00L010.00 000.00"');
 				expect(dependent).toContain('transform="translate(00 00)"');
+			} else if (name === "whitespace") {
+				const read = (file) =>
+					fs.readFileSync(path.join(options[i].output.path, file), "utf8");
+				// An attribute selector reads the editor attribute.
+				const selector = read("whitespace-editor-selector.svg");
+				expect(selector).toContain('inkscape:label="Layer"');
+				expect(selector).toContain('<g inkscape:label="Layer"><path');
+				// `:empty` reads whitespace-only text.
+				const empty = read("whitespace-whitespace-empty.svg");
+				expect(empty).toContain("<g> </g>");
+				expect(empty).not.toContain("inkscape:label");
 			}
 			if (["colors", "paths", "containers", "compact"].includes(name)) {
 				const animated = fs.readFileSync(

@@ -119,6 +119,7 @@ import {
 	AsyncSeriesHook,
 	AsyncSeriesWaterfallHook,
 	HookMap,
+	HookMapInterceptor,
 	IfSet,
 	MultiHook,
 	SyncBailHook,
@@ -501,8 +502,8 @@ declare interface AssetInlineGeneratorOptions {
 }
 type AssetModuleBuildInfo = exports.KnownBuildInfo &
 	Record<string, any> &
-	KnownNormalModuleBuildInfo &
-	KnownAssetModuleBuildInfo;
+	exports.KnownNormalModuleBuildInfo &
+	exports.KnownAssetModuleBuildInfo;
 declare class AssetModulesPlugin {
 	/**
 	 * Creates an instance of AssetModulesPlugin.
@@ -1296,7 +1297,7 @@ declare abstract class BasicEvaluatedExpression {
 	 * Set's the expression to a node of a syntax tree, its object made only
 	 * when `expression` is first read.
 	 */
-	setNode(tree: ColumnarSyntaxTree, node: number): BasicEvaluatedExpression;
+	setNode(tree: SyntaxTree, node: number): BasicEvaluatedExpression;
 }
 type BeforeContextResolveData = ContextResolveData & ContextOptions;
 
@@ -1819,17 +1820,7 @@ declare interface CallbackNormalErrorCache<T> {
 /**
  * Creates a multi compiler.
  */
-declare interface CallbackWebpackFunction_1<T> {
-	/**
-	 * Creates a multi compiler.
-	 */
-	(err: null | Error, result?: T): void;
-}
-
-/**
- * Creates a multi compiler.
- */
-declare interface CallbackWebpackFunction_2<T, R = void> {
+declare interface CallbackWebpack<T, R = void> {
 	/**
 	 * Creates a multi compiler.
 	 */
@@ -2166,7 +2157,7 @@ declare class ChunkGraph {
 	/**
 	 * Creates an instance of ChunkGraph.
 	 */
-	constructor(moduleGraph: ModuleGraph, hashFunction?: HashFunction);
+	constructor(moduleGraph: ModuleGraph, hashFunction: HashFunction);
 	moduleGraph: ModuleGraph;
 	buildTimeExecution: boolean;
 
@@ -2783,7 +2774,7 @@ declare abstract class ChunkGroup {
 	 */
 	getChildren(): ChunkGroup[];
 	getNumberOfChildren(): number;
-	get childrenIterable(): SortableSet<ChunkGroup>;
+	get childrenIterable(): SortableSet<ChunkGroup, ChunkGroup[]>;
 
 	/**
 	 * Removes a child chunk group and clears the corresponding parent link on
@@ -2806,7 +2797,7 @@ declare abstract class ChunkGroup {
 	 * Checks whether the provided group is registered as a parent.
 	 */
 	hasParent(parent: ChunkGroup): boolean;
-	get parentsIterable(): SortableSet<ChunkGroup>;
+	get parentsIterable(): SortableSet<ChunkGroup, ChunkGroup[]>;
 
 	/**
 	 * Removes a parent chunk group and clears the reverse child relationship.
@@ -3175,6 +3166,11 @@ declare interface ChunkRenderContextJavascriptModulesPlugin {
 	 * rendered body of the inlined entry module
 	 */
 	inlinedEntrySource?: Source;
+
+	/**
+	 * rendered bodies of the linked scopes, which an ESM chunk declares at its top level with native exports
+	 */
+	linkedScopeSources?: Source[];
 }
 declare interface ChunkRetainedDependencyIds {
 	[index: number]: ModuleId[];
@@ -3313,6 +3309,23 @@ declare interface ClearCacheOptions {
 	 */
 	parsedMap?: boolean;
 }
+declare interface CloneableObject {
+	[index: string]: CloneableValue;
+}
+type CloneableValue =
+	| undefined
+	| null
+	| string
+	| number
+	| bigint
+	| boolean
+	| RegExp
+	| ArrayBuffer
+	| Error
+	| Date
+	| ArrayBufferView
+	| CloneableValue[]
+	| CloneableObject;
 
 /**
  * Defines the code gen map overloads type used by this module.
@@ -3497,7 +3510,8 @@ type CodeValue =
 	| number
 	| bigint
 	| boolean
-	| Function
+	| CallableFunction
+	| NewableFunction
 	| RegExp
 	| RuntimeValue
 	| {
@@ -3508,7 +3522,8 @@ type CodeValue =
 				| number
 				| bigint
 				| boolean
-				| Function
+				| CallableFunction
+				| NewableFunction
 				| RegExp
 				| RuntimeValue
 			>;
@@ -3520,12 +3535,21 @@ type CodeValue =
 			| number
 			| bigint
 			| boolean
-			| Function
+			| CallableFunction
+			| NewableFunction
 			| RegExp
 			| RuntimeValue
 	  >[];
 type CodeValuePrimitive =
-	undefined | null | string | number | bigint | boolean | Function | RegExp;
+	| undefined
+	| null
+	| string
+	| number
+	| bigint
+	| boolean
+	| CallableFunction
+	| NewableFunction
+	| RegExp;
 type CollectedComment = CommentImport & { start: number; end: number };
 declare interface Colors {
 	reset: (value?: unknown) => string;
@@ -3580,537 +3604,6 @@ declare interface ColorsOptions {
 	 */
 	useColor?: boolean;
 }
-
-/**
- * A JavaScript syntax tree held as a struct of arrays: a node is an integer
- * id from 1, `0` is no node, and it reads as the CSS and HTML paths do.
- */
-declare abstract class ColumnarSyntaxTree {
-	/**
-	 * Hands the columns back once nothing reads the tree: the next tree reuses
-	 * small ones, and a large one's ArrayBuffers are freed at once, where they
-	 * would otherwise outlast the parse into the work after it.
-	 */
-	release(): void;
-
-	/**
-	 * Forgets every node, keeping the columns for the next tree.
-	 */
-	reset(): void;
-	add(type: number, start: number, end: number): number;
-
-	/**
-	 * Sets one field of a node: a child node, an array of them for a list,
-	 * `0` or null where ESTree has null.
-	 */
-	set(
-		node: number,
-		name: string,
-		value?:
-			| null
-			| string
-			| number
-			| bigint
-			| boolean
-			| RegExp
-			| { cooked?: null | string; raw: string }
-			| (null | number)[]
-	): void;
-
-	/**
-	 * Writes a node from its record, each slot a child node, a list from
-	 * `addList` or a value from `addValue`, `0` or left out for none.
-	 */
-	addNode(
-		type: number,
-		start: number,
-		end: number,
-		flags: number,
-		slot0?: null | number,
-		slot1?: null | number,
-		slot2?: null | number,
-		slot3?: null | number
-	): number;
-
-	/**
-	 * `addNode` for a node whose record holds no slot, as `this`.
-	 */
-	addNode0(type: number, start: number, end: number, flags: number): number;
-
-	/**
-	 * `addNode` for a node whose record holds two slots, as a member
-	 * expression or a call does, written without reading its slot count.
-	 */
-	addNode2(
-		type: number,
-		start: number,
-		end: number,
-		flags: number,
-		slot0: number,
-		slot1: number
-	): number;
-
-	/**
-	 * `addNode` for a literal, its value and raw text written in place, as a
-	 * parse writes one for every string and number.
-	 */
-	addLiteralNode(
-		start: number,
-		end: number,
-		value: TreeValue,
-		raw: string
-	): number;
-
-	/**
-	 * `addNode` for a node whose record is one value, as an identifier's name.
-	 */
-	addValueNode(
-		type: number,
-		start: number,
-		end: number,
-		value: TreeValue
-	): number;
-	addValue(
-		value?:
-			| null
-			| string
-			| number
-			| bigint
-			| boolean
-			| RegExp
-			| { cooked?: null | string; raw: string }
-	): number;
-	addList(items: number[], count: number): number;
-
-	/**
-	 * Retypes a node whose record the new type reads the same, as an
-	 * expression the parser then reads as a pattern.
-	 */
-	setType(node: number, type: number): void;
-
-	/**
-	 * Sets the slot a node's record holds a part in.
-	 */
-	setPart(part: number, node: number, text: string): void;
-
-	/**
-	 * Writes a parsed node and everything under it, children before their
-	 * parent in source order, as the parser writes; a child already written
-	 * stands as its id.
-	 */
-	addEstree(root: EstreeInput, input?: string, skipUnknown?: boolean): number;
-
-	/**
-	 * Writes a node a plugin built while this tree is read into it, keeping
-	 * the lazy objects already made reading the columns the write may grow.
-	 */
-	appendEstree(object: EstreeInput, input: string): number;
-
-	/**
-	 * Grows the columns once to hold this many more nodes, slots, lists and
-	 * list items, where writing a tree of a known size would double them,
-	 * copying each column every time.
-	 */
-	reserve(nodes: number, slots: number, lists: number, items: number): void;
-
-	/**
-	 * The ESTree object of a node of this tree, the same object each time:
-	 * the lazy one once `lazyEstree` was asked for, else as `toEstreeObject`
-	 * builds it without options.
-	 */
-	estree(
-		node: number
-	):
-		| null
-		| ImportDeclaration
-		| ExportNamedDeclaration
-		| ExportAllDeclaration
-		| ImportExpressionImport
-		| UnaryExpression
-		| ArrayExpression
-		| ArrowFunctionExpression
-		| AssignmentExpression
-		| AwaitExpression
-		| BinaryExpression
-		| SimpleCallExpression
-		| NewExpression
-		| ChainExpression
-		| ClassExpression
-		| ConditionalExpression
-		| FunctionExpression
-		| Identifier
-		| SimpleLiteral
-		| RegExpLiteral
-		| BigIntLiteral
-		| LogicalExpression
-		| MemberExpression
-		| MetaProperty
-		| ObjectExpression
-		| SequenceExpression
-		| TaggedTemplateExpression
-		| TemplateLiteral
-		| ThisExpression
-		| UpdateExpression
-		| YieldExpression
-		| SpreadElement
-		| PrivateIdentifier
-		| Super
-		| FunctionDeclaration
-		| VariableDeclaration
-		| ClassDeclaration
-		| ExpressionStatement
-		| BlockStatement
-		| StaticBlock
-		| EmptyStatement
-		| DebuggerStatement
-		| WithStatement
-		| ReturnStatement
-		| LabeledStatement
-		| BreakStatement
-		| ContinueStatement
-		| IfStatement
-		| SwitchStatement
-		| ThrowStatement
-		| TryStatement
-		| WhileStatement
-		| DoWhileStatement
-		| ForStatement
-		| ForInStatement
-		| ForOfStatement
-		| ExportDefaultDeclaration
-		| MethodDefinition
-		| PropertyDefinition
-		| VariableDeclarator
-		| Program
-		| AssignmentProperty
-		| Property
-		| CatchClause
-		| ClassBody
-		| ImportSpecifier
-		| ImportDefaultSpecifier
-		| ImportNamespaceSpecifier
-		| ExportSpecifier
-		| ObjectPattern
-		| ArrayPattern
-		| RestElement
-		| AssignmentPattern
-		| SwitchCase
-		| TemplateElement;
-
-	/**
-	 * The ESTree object of a node of this tree as `toEstreeObject` builds it,
-	 * the same object for the same options. A long node reads each child from
-	 * the tree when its field is first read: a release copies what they read.
-	 */
-	estreeObject(
-		node: number,
-		options?: EstreeObjectOptions,
-		input?: string
-	):
-		| null
-		| ImportDeclaration
-		| ExportNamedDeclaration
-		| ExportAllDeclaration
-		| ImportExpressionImport
-		| UnaryExpression
-		| ArrayExpression
-		| ArrowFunctionExpression
-		| AssignmentExpression
-		| AwaitExpression
-		| BinaryExpression
-		| SimpleCallExpression
-		| NewExpression
-		| ChainExpression
-		| ClassExpression
-		| ConditionalExpression
-		| FunctionExpression
-		| Identifier
-		| SimpleLiteral
-		| RegExpLiteral
-		| BigIntLiteral
-		| LogicalExpression
-		| MemberExpression
-		| MetaProperty
-		| ObjectExpression
-		| SequenceExpression
-		| TaggedTemplateExpression
-		| TemplateLiteral
-		| ThisExpression
-		| UpdateExpression
-		| YieldExpression
-		| SpreadElement
-		| PrivateIdentifier
-		| Super
-		| FunctionDeclaration
-		| VariableDeclaration
-		| ClassDeclaration
-		| ExpressionStatement
-		| BlockStatement
-		| StaticBlock
-		| EmptyStatement
-		| DebuggerStatement
-		| WithStatement
-		| ReturnStatement
-		| LabeledStatement
-		| BreakStatement
-		| ContinueStatement
-		| IfStatement
-		| SwitchStatement
-		| ThrowStatement
-		| TryStatement
-		| WhileStatement
-		| DoWhileStatement
-		| ForStatement
-		| ForInStatement
-		| ForOfStatement
-		| ExportDefaultDeclaration
-		| MethodDefinition
-		| PropertyDefinition
-		| VariableDeclarator
-		| Program
-		| AssignmentProperty
-		| Property
-		| CatchClause
-		| ClassBody
-		| ImportSpecifier
-		| ImportDefaultSpecifier
-		| ImportNamespaceSpecifier
-		| ExportSpecifier
-		| ObjectPattern
-		| ArrayPattern
-		| RestElement
-		| AssignmentPattern
-		| SwitchCase
-		| TemplateElement;
-
-	/**
-	 * A node's ESTree object, as `estree` makes it: a path's way to an object
-	 * for code that still reads one, as `EstreeView#object` is the view's.
-	 */
-	object(
-		node: number
-	):
-		| null
-		| ImportDeclaration
-		| ExportNamedDeclaration
-		| ExportAllDeclaration
-		| ImportExpressionImport
-		| UnaryExpression
-		| ArrayExpression
-		| ArrowFunctionExpression
-		| AssignmentExpression
-		| AwaitExpression
-		| BinaryExpression
-		| SimpleCallExpression
-		| NewExpression
-		| ChainExpression
-		| ClassExpression
-		| ConditionalExpression
-		| FunctionExpression
-		| Identifier
-		| SimpleLiteral
-		| RegExpLiteral
-		| BigIntLiteral
-		| LogicalExpression
-		| MemberExpression
-		| MetaProperty
-		| ObjectExpression
-		| SequenceExpression
-		| TaggedTemplateExpression
-		| TemplateLiteral
-		| ThisExpression
-		| UpdateExpression
-		| YieldExpression
-		| SpreadElement
-		| PrivateIdentifier
-		| Super
-		| FunctionDeclaration
-		| VariableDeclaration
-		| ClassDeclaration
-		| ExpressionStatement
-		| BlockStatement
-		| StaticBlock
-		| EmptyStatement
-		| DebuggerStatement
-		| WithStatement
-		| ReturnStatement
-		| LabeledStatement
-		| BreakStatement
-		| ContinueStatement
-		| IfStatement
-		| SwitchStatement
-		| ThrowStatement
-		| TryStatement
-		| WhileStatement
-		| DoWhileStatement
-		| ForStatement
-		| ForInStatement
-		| ForOfStatement
-		| ExportDefaultDeclaration
-		| MethodDefinition
-		| PropertyDefinition
-		| VariableDeclarator
-		| Program
-		| AssignmentProperty
-		| Property
-		| CatchClause
-		| ClassBody
-		| ImportSpecifier
-		| ImportDefaultSpecifier
-		| ImportNamespaceSpecifier
-		| ExportSpecifier
-		| ObjectPattern
-		| ArrayPattern
-		| RestElement
-		| AssignmentPattern
-		| SwitchCase
-		| TemplateElement;
-
-	/**
-	 * The lazy ESTree object of a node: it builds a child's object the first
-	 * time its field is read, so a node nothing reads gets none. From then on
-	 * `estree` serves these objects for every node of this tree.
-	 */
-	lazyEstree(
-		node: number
-	):
-		| null
-		| ImportDeclaration
-		| ExportNamedDeclaration
-		| ExportAllDeclaration
-		| ImportExpressionImport
-		| UnaryExpression
-		| ArrayExpression
-		| ArrowFunctionExpression
-		| AssignmentExpression
-		| AwaitExpression
-		| BinaryExpression
-		| SimpleCallExpression
-		| NewExpression
-		| ChainExpression
-		| ClassExpression
-		| ConditionalExpression
-		| FunctionExpression
-		| Identifier
-		| SimpleLiteral
-		| RegExpLiteral
-		| BigIntLiteral
-		| LogicalExpression
-		| MemberExpression
-		| MetaProperty
-		| ObjectExpression
-		| SequenceExpression
-		| TaggedTemplateExpression
-		| TemplateLiteral
-		| ThisExpression
-		| UpdateExpression
-		| YieldExpression
-		| SpreadElement
-		| PrivateIdentifier
-		| Super
-		| FunctionDeclaration
-		| VariableDeclaration
-		| ClassDeclaration
-		| ExpressionStatement
-		| BlockStatement
-		| StaticBlock
-		| EmptyStatement
-		| DebuggerStatement
-		| WithStatement
-		| ReturnStatement
-		| LabeledStatement
-		| BreakStatement
-		| ContinueStatement
-		| IfStatement
-		| SwitchStatement
-		| ThrowStatement
-		| TryStatement
-		| WhileStatement
-		| DoWhileStatement
-		| ForStatement
-		| ForInStatement
-		| ForOfStatement
-		| ExportDefaultDeclaration
-		| MethodDefinition
-		| PropertyDefinition
-		| VariableDeclarator
-		| Program
-		| AssignmentProperty
-		| Property
-		| CatchClause
-		| ClassBody
-		| ImportSpecifier
-		| ImportDefaultSpecifier
-		| ImportNamespaceSpecifier
-		| ExportSpecifier
-		| ObjectPattern
-		| ArrayPattern
-		| RestElement
-		| AssignmentPattern
-		| SwitchCase
-		| TemplateElement;
-
-	/**
-	 * Records that the legacy `assert` keyword opens a declaration's attributes.
-	 */
-	markLegacyAssert(node: number): void;
-	legacyAssert(node: number): boolean;
-
-	/**
-	 * Where the text reads `<!--` as `<`, `!` and `--`, as only a module does;
-	 * a script, the source's text set in one, would read a comment from there.
-	 */
-	htmlOpensAsOperators(): ReadonlyArray<number>;
-
-	/**
-	 * The node a lazy object of this tree stands for, the way back from `lazyEstree`.
-	 */
-	nodeOf(object: NodeEstreeIndex): number;
-
-	/**
-	 * The columns a reader of this tree's nodes keeps reading after the tree is
-	 * released and reused: a release copies them for it, as for a lazy object.
-	 */
-	pinSource(): LazySource;
-
-	/**
-	 * Lets a release skip copying the columns for readers of nodes the text
-	 * parses back to: such a reader parses the text again if it reads later.
-	 */
-	setRebuild(rebuild: () => ColumnarSyntaxTree): void;
-
-	/**
-	 * The source an evaluation of a node reads: unpinned when a rebuild can
-	 * make the node again, so a release copies nothing for it.
-	 */
-	evaluationSource(node: number): LazySource;
-	type(node: number): number;
-	start(node: number): number;
-	end(node: number): number;
-	range(node: number): [number, number];
-	name(node: number): string;
-	value(
-		node: number
-	):
-		| undefined
-		| null
-		| string
-		| number
-		| bigint
-		| boolean
-		| RegExp
-		| { cooked?: null | string; raw: string };
-	fieldCount(field: number, node: number): number;
-	field(i: number, field: number, node: number): number;
-	flag(flag: number, node: number): boolean;
-
-	/**
-	 * Pushes a node's children in its fields' order, holes left out, for a
-	 * walk that reaches every node without naming each type's fields.
-	 */
-	pushChildren(node: number, out: number[]): void;
-	textOf(part: number, node: number): null | string;
-}
 type CommentJavascriptParser = CommentImport & {
 	start: number;
 	end: number;
@@ -4140,6 +3633,17 @@ declare interface CommentSyntax {
 	 * what is kept when `comments` is unset
 	 */
 	unstated: (comment: string) => boolean;
+}
+
+/**
+ * A comment the minifier asks a condition about, in the shape terser hands one.
+ */
+declare interface CommentToken {
+	value: string;
+	type: "comment1" | "comment2" | "comment3" | "comment4";
+	pos: number;
+	line: number;
+	col: number;
 }
 type CommentsOption =
 	string | boolean | RegExp | ((comment: string) => boolean);
@@ -5139,13 +4643,13 @@ declare class Compiler {
 	 */
 	watch(
 		watchOptions: WatchOptions,
-		handler: CallbackWebpackFunction_2<Stats, void>
+		handler: CallbackWebpack<Stats, void>
 	): undefined | Watching;
 
 	/**
 	 * Processes the provided stat.
 	 */
-	run(callback: CallbackWebpackFunction_2<Stats, void>): void;
+	run(callback: CallbackWebpack<Stats, void>): void;
 
 	/**
 	 * Processes the provided run as child callback.
@@ -5216,14 +4720,14 @@ declare class Compiler {
 	/**
 	 * Processes the provided compilation.
 	 */
-	compile(callback: CallbackWebpackFunction_2<Compilation, void>): void;
+	compile(callback: CallbackWebpack<Compilation, void>): void;
 
 	/**
-	 * Returns a worker bound to `workerPath`. The pool behind it is shared by the compiler and ended on close; without `experiments.threads` or `worker_threads`, calls run directly on the main thread.
+	 * Returns a worker bound to `workerPath`. The pool behind it is shared by the compiler and ended on close. Without `experiments.threads`, calls run directly on the main thread unless `options.numWorkers` asks for threads; without `worker_threads`, they always do.
 	 * @since 5.113.0
 	 * @experimental
 	 */
-	worker<M extends WorkerModule = WorkerDefaultModule>(
+	worker<M extends Record<string, unknown> = WorkerDefaultModule>(
 		workerPath: string | URL,
 		options?: WorkerOptions
 	): Worker<M>;
@@ -5257,6 +4761,156 @@ type ComplexSerializableType =
 	| object
 	| Buffer
 	| (() => ComplexSerializableType[] | Promise<ComplexSerializableType[]>);
+
+/**
+ * terser's compress options, defaulted, as the compressor reads them.
+ */
+declare interface CompressOptions {
+	/**
+	 * whether an object's method returning a value prints as an arrow
+	 */
+	arrows: boolean;
+
+	/**
+	 * whether constant computed keys become plain
+	 */
+	computedProps: boolean;
+
+	/**
+	 * whether conditionals are simplified
+	 */
+	conditionals: boolean;
+
+	/**
+	 * whether unreachable code is dropped
+	 */
+	deadCode: boolean;
+
+	/**
+	 * whether `console` calls are dropped, or which of its methods
+	 */
+	dropConsole: boolean | string[];
+
+	/**
+	 * whether `debugger` statements are dropped
+	 */
+	dropDebugger: boolean;
+
+	/**
+	 * which edition the output may use
+	 */
+	ecma: number;
+
+	/**
+	 * which edition's builtins may be assumed, the compressor's `ecma` where not given
+	 */
+	builtinsEcma: number;
+
+	/**
+	 * the globals replaced, by name
+	 */
+	globalDefs: false | { [index: string]: EvaluatedValue };
+
+	/**
+	 * whether the output works around that engine
+	 */
+	ie8: boolean;
+
+	/**
+	 * whether functions are inlined where called, `0` read as `false`
+	 */
+	inline: number | boolean;
+
+	/**
+	 * whether neighboring declarations are joined
+	 */
+	joinVars: boolean;
+
+	/**
+	 * which class names survive
+	 */
+	keepClassnames: boolean | RegExp;
+
+	/**
+	 * whether a function's trailing parameters nothing reads stay
+	 */
+	keepFargs: boolean;
+
+	/**
+	 * which function names survive
+	 */
+	keepFnames: boolean | RegExp;
+
+	/**
+	 * whether `Infinity` is kept as written
+	 */
+	keepInfinity: boolean;
+
+	/**
+	 * whether the source is a module
+	 */
+	module: boolean;
+
+	/**
+	 * whether an immediately called function is negated
+	 */
+	negateIife: boolean;
+
+	/**
+	 * the calls assumed pure
+	 */
+	pureFuncs: null | string[];
+
+	/**
+	 * whether conversions are assumed to have no side effect
+	 */
+	pureConversions: boolean;
+
+	/**
+	 * whether a property read is assumed to run no getter: "strict" but where the value may be `null`, `undefined` or an object literal with a getter, true but where it may be `null` or `undefined`
+	 */
+	pureGetters: boolean | "strict";
+
+	/**
+	 * whether the built-ins are taken as native but where the program names a write to one; false where it may replace any, as `globalThis[k] = C` or a polyfill may
+	 */
+	pristineGlobals: boolean;
+
+	/**
+	 * whether side-effect-free statements are dropped
+	 */
+	sideEffects: boolean;
+
+	/**
+	 * the top-level names kept
+	 */
+	topRetain:
+		| null
+		| string
+		| RegExp
+		| string[]
+		| ((definition: NamedDefinition) => boolean);
+
+	/**
+	 * whether top-level names may be dropped, or which kinds
+	 */
+	toplevel: string | boolean;
+
+	/**
+	 * whether unsafe transforms run
+	 */
+	unsafe: boolean;
+
+	/**
+	 * whether `unsafe` drops the description a symbol is called with
+	 */
+	unsafeSymbols: boolean;
+
+	/**
+	 * whether unused names are dropped
+	 */
+	unused: boolean;
+}
 declare class ConcatSource extends Source {
 	constructor(...args: Child[]);
 	getChildren(): Source[];
@@ -5292,10 +4946,17 @@ declare interface ConcatenateModulesOptions {
 	 * Also concatenate CommonJS modules with statically analyzable exports. Defaults to 'true'.
 	 */
 	commonjs?: boolean;
+
+	/**
+	 * Link ES modules that other chunks import with native 'import'/'export' instead of the module registry, where evaluation order allows it and the output doesn't grow; 'always' links regardless of size. Applies to 'output.module' builds only. Defaults to 'false'.
+	 * @since 5.114.0
+	 * @experimental
+	 */
+	crossChunkImports?: boolean | "always";
 }
 type ConcatenatedModuleBuildInfo = exports.KnownBuildInfo &
 	Record<string, any> &
-	KnownConcatenatedModuleBuildInfo;
+	exports.KnownConcatenatedModuleBuildInfo;
 declare interface ConcatenatedModuleInfo {
 	type: "concatenated";
 
@@ -5389,6 +5050,16 @@ declare interface ConcatenatedModuleInfo {
 	 */
 	exportsTypeNonStrict?:
 		"namespace" | "dynamic" | "default-only" | "default-with-named";
+
+	/**
+	 * where a member of a linked scope run in an init function moves its code
+	 */
+	initLayout?: InitLayout;
+
+	/**
+	 * the init function of a member of a linked scope, which each importer calls where its import stands
+	 */
+	initName?: string;
 }
 
 /**
@@ -5636,12 +5307,12 @@ declare interface Configuration {
 		| "umd2"
 		| "jsonp"
 		| "system"
+		| "asset"
 		| "amd-async"
 		| "promise"
 		| "module-import"
 		| "script"
 		| "node-commonjs"
-		| "asset"
 		| "asset-url"
 		| "css-import"
 		| "css-url";
@@ -5889,6 +5560,10 @@ declare class ConstDependency extends NullDependency {
 declare class ConstDependencyTemplate extends NullDependencyTemplate {
 	constructor();
 }
+
+/**
+ * A class a serializer can be registered for; it finds one by an object's.
+ */
 type Constructor = abstract new (...params: never[]) => object;
 declare class ConsumeSharedPlugin {
 	/**
@@ -6090,7 +5765,7 @@ type ContextMode =
 	"eager" | "weak" | "lazy" | "lazy-once" | "sync" | "async-weak";
 type ContextModuleBuildInfo = exports.KnownBuildInfo &
 	Record<string, any> &
-	KnownContextModuleBuildInfo;
+	exports.KnownContextModuleBuildInfo;
 declare abstract class ContextModuleFactory extends ModuleFactory {
 	hooks: Readonly<{
 		beforeResolve: AsyncSeriesWaterfallHook<
@@ -6426,6 +6101,50 @@ declare class CopyPlugin {
 	};
 }
 type CreateData = NormalModuleCreateData & { settings: ModuleSettings };
+type CreateGeneratorHook<T extends string> =
+	T extends keyof exports.ParsersAndGeneratorsByModuleType
+		? SyncBailHook<
+				[exports.ParsersAndGeneratorsByModuleType[T][3]],
+				exports.ParsersAndGeneratorsByModuleType[T][2]
+			>
+		: SyncBailHook<[RuleSetGeneratorOptions], Generator>;
+
+/**
+ * The `createGenerator` hooks, each over its module type's `ParsersAndGeneratorsByModuleType` entry.
+ */
+declare interface CreateGeneratorHookMap {
+	name?: string;
+	for<T extends string>(key: T): CreateGeneratorHook<T>;
+	get<T extends string>(key: T): undefined | CreateGeneratorHook<T>;
+	intercept(
+		interceptor: HookMapInterceptor<
+			SyncBailHook<[RuleSetGeneratorOptions], Generator>,
+			string
+		>
+	): void;
+}
+type CreateParserHook<T extends string> =
+	T extends keyof exports.ParsersAndGeneratorsByModuleType
+		? SyncBailHook<
+				[exports.ParsersAndGeneratorsByModuleType[T][1]],
+				exports.ParsersAndGeneratorsByModuleType[T][0]
+			>
+		: SyncBailHook<[RuleSetParserOptions], Parser>;
+
+/**
+ * The `createParser` hooks, each over its module type's `ParsersAndGeneratorsByModuleType` entry.
+ */
+declare interface CreateParserHookMap {
+	name?: string;
+	for<T extends string>(key: T): CreateParserHook<T>;
+	get<T extends string>(key: T): undefined | CreateParserHook<T>;
+	intercept(
+		interceptor: HookMapInterceptor<
+			SyncBailHook<[RuleSetParserOptions], Parser>,
+			string
+		>
+	): void;
+}
 
 /**
  * Defines the create read stream fs implementation type used by this module.
@@ -6435,7 +6154,7 @@ declare interface CreateReadStreamFSImplementation {
 	close?: (...args: any[]) => any;
 	read: (...args: any[]) => any;
 }
-type CreateStatsOptionsContext = KnownCreateStatsOptionsContext &
+type CreateStatsOptionsContext = exports.KnownCreateStatsOptionsContext &
 	Record<string, any>;
 
 /**
@@ -6549,9 +6268,9 @@ declare interface CssAutoOrModuleParserOptions {
 }
 type CssComponentValueType =
 	| 1
-	| 2
-	| 3
 	| 4
+	| 3
+	| 2
 	| 5
 	| 6
 	| 7
@@ -6664,9 +6383,11 @@ declare interface CssImportDependencyMeta {
 	layer?: string;
 	supports?: string;
 	media?: string;
+	inline?: boolean;
+	sheet?: boolean;
 }
 type CssLayer = undefined | string;
-type CssListField = 1 | 2 | 3 | 4;
+type CssListField = 1 | 4 | 3 | 2;
 declare class CssLoadingRuntimeModule extends RuntimeModule {
 	constructor(runtimeRequirements: ReadonlySet<string>);
 	static getCompilationHooks: (compilation: Compilation) => {
@@ -6715,8 +6436,8 @@ declare class CssLoadingRuntimeModule extends RuntimeModule {
 	static KINDS: Set<
 		| "html"
 		| "runtime"
-		| "normal"
 		| "css"
+		| "normal"
 		| "context"
 		| "remote"
 		| "consume-shared"
@@ -6734,16 +6455,16 @@ declare abstract class CssModule extends NormalModule {
 	cssLayer: CssLayer;
 	supports: Supports;
 	media: Media;
-	inheritance?: [CssLayer, Supports, Media][];
+	inheritance?: [CssLayer, Supports, Media, undefined | string][];
 	exportType?: "link" | "text" | "css-style-sheet" | "style";
 }
 type CssModuleBuildInfo = exports.KnownBuildInfo &
 	Record<string, any> &
-	KnownNormalModuleBuildInfo &
-	KnownCssModuleBuildInfo;
+	exports.KnownNormalModuleBuildInfo &
+	exports.KnownCssModuleBuildInfo;
 type CssModuleBuildMeta = exports.KnownBuildMeta &
 	Record<string, any> &
-	KnownCssModuleBuildMeta;
+	exports.KnownCssModuleBuildMeta;
 
 /**
  * Generator options for css/module modules.
@@ -7017,7 +6738,7 @@ declare class CssModulesPlugin {
 		>;
 	};
 }
-type CssNodePath<T = number, S = unknown> = Omit<
+type CssNodePath<T = number, S = undefined> = Omit<
 	CssSyntaxPath,
 	| "flag"
 	| "node"
@@ -7063,8 +6784,8 @@ type CssNodePath<T = number, S = unknown> = Omit<
 					"21": never;
 					"22": 2;
 					"23": 2;
-					"24": 1 | 3 | 4;
-					"25": 1 | 3 | 4;
+					"24": 1 | 4 | 3;
+					"25": 1 | 4 | 3;
 					"26": 4;
 					"27": never;
 					"28": never;
@@ -7109,8 +6830,8 @@ type CssNodePath<T = number, S = unknown> = Omit<
 				"21": never;
 				"22": 2;
 				"23": 2;
-				"24": 1 | 3 | 4;
-				"25": 1 | 3 | 4;
+				"24": 1 | 4 | 3;
+				"25": 1 | 4 | 3;
 				"26": 4;
 				"27": never;
 				"28": never;
@@ -7150,8 +6871,8 @@ type CssNodePath<T = number, S = unknown> = Omit<
 					"21": never;
 					"22": 2;
 					"23": 2;
-					"24": 1 | 3 | 4;
-					"25": 1 | 3 | 4;
+					"24": 1 | 4 | 3;
+					"25": 1 | 4 | 3;
 					"26": 4;
 					"27": never;
 					"28": never;
@@ -7203,7 +6924,7 @@ type CssNodePath<T = number, S = unknown> = Omit<
 				"27": never;
 				"28": never;
 			},
-			1 | 2 | 4
+			1 | 4 | 2
 		>,
 		n?: R
 	): boolean;
@@ -7240,7 +6961,7 @@ type CssNodePath<T = number, S = unknown> = Omit<
 				"27": never;
 				"28": never;
 			},
-			1 | 2 | 3
+			1 | 3 | 2
 		>,
 		n?: R
 	): null | [number, number];
@@ -7277,7 +6998,7 @@ type CssNodePath<T = number, S = unknown> = Omit<
 				"27": never;
 				"28": never;
 			},
-			1 | 2 | 3
+			1 | 3 | 2
 		>,
 		n?: R
 	): number;
@@ -7314,7 +7035,7 @@ type CssNodePath<T = number, S = unknown> = Omit<
 				"27": never;
 				"28": never;
 			},
-			1 | 2 | 3
+			1 | 3 | 2
 		>,
 		n?: R
 	): number;
@@ -7323,17 +7044,17 @@ type CssNodePath<T = number, S = unknown> = Omit<
 			R,
 			{
 				"1": never;
-				"2": never;
+				"2": 1;
 				"3": never;
 				"4": never;
 				"5": never;
 				"6": never;
-				"7": never;
+				"7": 2;
 				"8": never;
 				"9": never;
 				"10": never;
 				"11": never;
-				"12": never;
+				"12": 1;
 				"13": never;
 				"14": never;
 				"15": never;
@@ -7344,23 +7065,23 @@ type CssNodePath<T = number, S = unknown> = Omit<
 				"20": never;
 				"21": never;
 				"22": never;
-				"23": never;
-				"24": never;
-				"25": never;
+				"23": 1 | 2;
+				"24": 1 | 3;
+				"25": 3;
 				"26": never;
 				"27": never;
 				"28": never;
 			},
-			never
+			1 | 3 | 2
 		>,
 		n?: R
 	): null | string;
 };
 type CssNodeType =
 	| 1
-	| 2
-	| 3
 	| 4
+	| 3
+	| 2
 	| 5
 	| 6
 	| 7
@@ -7391,7 +7112,7 @@ type CssNormalModule = NormalModule & {
 };
 declare interface CssParseOptions {
 	/**
-	 * optional comment-token callback (string input only); the public `parse*` entry points use it to build the `TokenStream` so the outer parser's comment tracker still sees magic comments inside the consumed range
+	 * optional comment-token callback (string input only); the public `parse*` entry points use it to build the `Tokenizer` so the outer parser's comment tracker still sees magic comments inside the consumed range
 	 */
 	comment?: (input: string, start: number, end: number) => number;
 
@@ -7562,9 +7283,9 @@ declare interface CssParserOptions {
 declare interface CssParts {
 	types: CssNodeType;
 	field: CssListField;
-	flag: 1 | 2 | 4;
-	part: 1 | 2 | 3;
-	text: never;
+	flag: 1 | 4 | 2;
+	part: 1 | 3 | 2;
+	text: 1 | 3 | 2;
 	fields: {
 		"1": never;
 		"2": 2;
@@ -7589,8 +7310,8 @@ declare interface CssParts {
 		"21": never;
 		"22": 2;
 		"23": 2;
-		"24": 1 | 3 | 4;
-		"25": 1 | 3 | 4;
+		"24": 1 | 4 | 3;
+		"25": 1 | 4 | 3;
 		"26": 4;
 		"27": never;
 		"28": never;
@@ -7657,17 +7378,17 @@ declare interface CssParts {
 	};
 	texts: {
 		"1": never;
-		"2": never;
+		"2": 1;
 		"3": never;
 		"4": never;
 		"5": never;
 		"6": never;
-		"7": never;
+		"7": 2;
 		"8": never;
 		"9": never;
 		"10": never;
 		"11": never;
-		"12": never;
+		"12": 1;
 		"13": never;
 		"14": never;
 		"15": never;
@@ -7678,9 +7399,9 @@ declare interface CssParts {
 		"20": never;
 		"21": never;
 		"22": never;
-		"23": never;
-		"24": never;
-		"25": never;
+		"23": 1 | 2;
+		"24": 1 | 3;
+		"25": 3;
 		"26": never;
 		"27": never;
 		"28": never;
@@ -7766,12 +7487,17 @@ declare interface CssPrintOptions {
 	) => undefined | string;
 
 	/**
+	 * called with what the print left undone where writing it out would have grown the output past a bound on the input's size: rules nested past that are left nested, prefixed copies past it are not written, and `@custom-media` and `@custom-selector` names past it are left as written. Only read while printing
+	 */
+	warning?: (message: string) => void;
+
+	/**
 	 * open the stylesheet with `@charset "UTF-8"` exactly when its output holds a non-ASCII character, so it is read as UTF-8 wherever it is served, and write a string's hex escape of a character past U+FFFF as the character, which costs fewer bytes once compressed; for a stylesheet that is a file of its own, as `@charset` is read only as one's opening bytes. Off by default, and only read while printing
 	 */
 	declareCharset?: boolean;
 
 	/**
-	 * give a rule the selectors of a later one printing the same block, and an at-rule the block of a later one stating the same condition, past the rules between them; off by default, since it reorders the cascade and is sound only where nothing between declares what the block being moved does for an element it can match - a condition between counting for what its own rules declare
+	 * give a rule the selectors of a later one printing the same block, a rule the declarations of a later one under the same selectors, and an at-rule the block of a later one stating the same condition, past the rules between them; off by default, since it reorders the cascade and is sound only where nothing between declares what the block being moved does for an element it can match - a condition between counting for what its own rules declare
 	 */
 	mergeDistantRules?: boolean;
 
@@ -7808,14 +7534,9 @@ declare interface CssProcessOptions {
 	as?: "stylesheet" | "block-contents";
 
 	/**
-	 * what the grammar may leave un-materialized to go faster - safe only for parts nothing reads in the active parse; default skip nothing. Ignored while printing (`minimize`), which needs every node
+	 * what the grammar may leave un-materialized to go faster - safe only for parts nothing reads in the active parse; default skip nothing. Ignored while printing (`mode`), which needs every node
 	 */
 	skip?: SkipOptions;
-
-	/**
-	 * print the safely-minified serialization (collapsed whitespace, dropped redundant separators, the `printer`'s value transforms) as `process` walks and return `{ code, map }` (default false = walk only, return `undefined`)
-	 */
-	minimize?: boolean;
 
 	/**
 	 * name of the input in the emitted source map (`sources[0]` / `file`); only read while printing
@@ -7853,7 +7574,7 @@ declare interface CssProcessOptions {
 	convertApproximateColors?: boolean;
 
 	/**
-	 * give a rule the selectors of a later one printing the same block, and an at-rule the block of a later one stating the same condition, past the rules between them; off by default, since it reorders the cascade and is sound only where nothing between declares what the block being moved does for an element it can match - a condition between counting for what its own rules declare
+	 * give a rule the selectors of a later one printing the same block, a rule the declarations of a later one under the same selectors, and an at-rule the block of a later one stating the same condition, past the rules between them; off by default, since it reorders the cascade and is sound only where nothing between declares what the block being moved does for an element it can match - a condition between counting for what its own rules declare
 	 */
 	mergeDistantRules?: boolean;
 
@@ -7896,6 +7617,11 @@ declare interface CssProcessOptions {
 	deferEmbeddedSource?: DeferredEmbeddedSource[];
 
 	/**
+	 * called with what the print left undone where writing it out would have grown the output past a bound on the input's size: rules nested past that are left nested, prefixed copies past it are not written, and `@custom-media` and `@custom-selector` names past it are left as written. Only read while printing
+	 */
+	warning?: (message: string) => void;
+
+	/**
 	 * close a custom property's value the input ran out in, which is otherwise left open as the engine keeps it, for output that text is appended to (as a minimizer's banner is). Only read while printing
 	 */
 	closeAtEnd?: boolean;
@@ -7910,18 +7636,19 @@ declare interface CssProcessOptions {
 
 /**
  * The generic visitor coordinator (`util/SourceProcessor`) bound to the CSS
- * `grammar`. All configuration is per `process` call. `process(src, { minimize:
- * true })` returns `{ code, map }` - the safely-minified serialization (built by
- * the same walk that fires visitors) and its source map; without `minimize` it
+ * `grammar`. All configuration is per `process` call. `process(src, { mode:
+ * "minify" })` returns `{ code, map }` - the safely-minified serialization (built
+ * by the same walk that fires visitors) and its source map; without `mode` it
  * just walks and returns `undefined`. Usage:
  * ```
  * new CssSourceProcessor().use({ [NodeType.AtRule]: (path) => {} }).process(source, { skip });
  * ```
  * @experimental exposed as `webpack.css.syntax.SourceProcessor`; unstable API
  */
-declare class CssSourceProcessor<TState = unknown> extends SourceProcessor<
+declare class CssSourceProcessor<TState = undefined> extends SourceProcessor<
 	CssSyntaxPath,
 	number,
+	string | number,
 	CssProcessOptions,
 	CssPrintOptions,
 	CssParts,
@@ -7938,13 +7665,22 @@ declare class CssSourceProcessor<TState = unknown> extends SourceProcessor<
 }
 
 /**
+ * The state of the walk and print reading one stylesheet: the streaming frames,
+ * the per-run options and caches; the columns are its `SyntaxTree`. A run a
+ * visitor or renderer starts parks it in a spare (see `swapTrees`).
+ * @experimental exposed as `webpack.css.syntax.parser.Parser`; unstable API
+ */
+declare class CssSyntaxParser extends CssTokenizer {
+	constructor();
+}
+
+/**
  * The path every visitor of a CSS `SourceProcessor` run receives, its reads
  * defaulting to the node the walk is at; outside a walk it is `A`, read by
  * passing the node a parse returned. Every field `CssParser` reads goes through
  * it, with `n` an integer node id into the columns, so the storage stays behind it.
  */
 declare abstract class CssSyntaxPath {
-	state: unknown;
 	get node(): number;
 	get parent(): null | number;
 	get index(): number;
@@ -8025,9 +7761,121 @@ declare abstract class CssSyntaxPath {
 	endOf(part: number, n?: number): number;
 
 	/**
-	 * CSS has no text beyond a node's name and value, read with `name` and `value`.
+	 * Escapes stay as written; `name` and `value` read them resolved.
 	 */
-	textOf(_part: number, _n?: number): null;
+	textOf(part: number, n?: number): null | string;
+}
+
+/**
+ * Position-based view over the lexer - webpack's stand-in for the spec's
+ * "normalize into a token stream" (CSS Syntax §9). It unifies the lexer and the
+ * stream in one class: the `readToken` primitive lexes one token (the CSS
+ * tokenizer), and the spec token-stream operations `next` / `consume` /
+ * `discard` / `mark` / `restoreMark` / `discardMark` drive it from a byte
+ * cursor. `parse*` entry points wrap a source string in one of these and every
+ * `consume*` algorithm reads tokens from it.
+ * No token buffer is kept: the cursor is a byte offset and the only state is
+ * the next token (lazily tokenized once and cached until consumed). The
+ * declaration-vs-qualified-rule backtracking in `consumeABlocksContents`
+ * rewinds by `mark`ing / `restoreMark`ing that byte offset, which simply
+ * re-tokenizes the rewound span - comment tokens are filtered here and fire
+ * `onComment` once each, tracked by a monotonic high-water mark so a
+ * re-tokenized span never re-fires them.
+ * `SourceProcessor` is handed this class (not an instance) and threads it to
+ * the grammar, so a different language can drive the same visitor machinery by
+ * swapping the tokenizer - the per-token `readToken` primitive - for its own.
+ */
+declare class CssTokenizer {
+	constructor(
+		input: string,
+		pos?: number,
+		locConverter?: LocConverter,
+		onComment?: (input: string, start: number, end: number) => number
+	);
+	input: string;
+	locConverter: LocConverter;
+
+	/**
+	 * Point the stream at a new input, as a fresh one would start. The parse tree
+	 * is its own stream and starts each grammar run this way rather than allocating one.
+	 */
+	reset(
+		input: string,
+		pos: number,
+		locConverter: LocConverter,
+		onComment?: (input: string, start: number, end: number) => number
+	): CssTokenizer;
+
+	/**
+	 * The next token (CSS Syntax §3 "next token") - the upcoming token without
+	 * consuming it; the `<eof-token>` once the source is exhausted. This is the
+	 * token the consume algorithms dispatch on (the spec's "process"). Tokenized
+	 * from `_pos` on first use and cached until consumed; comment tokens are
+	 * skipped here, firing `onComment` once each.
+	 */
+	next(): MutableToken;
+
+	/**
+	 * Consume a token (CSS Syntax §3 "consume a token") - return the next token
+	 * and advance the cursor past it. The returned token is valid until the next
+	 * `next` re-tokenizes (the reused instance is not cleared by advancing).
+	 */
+	consume(): MutableToken;
+
+	/**
+	 * Discard a token (CSS Syntax §3 "discard a token") - advance the cursor past
+	 * the next token without returning it.
+	 */
+	discard(): void;
+
+	/**
+	 * Advance past the already-peeked next token, skipping the redundant `next()`
+	 * re-check `consume` / `discard` pay. Precondition: the caller has just called
+	 * `next()` (so `_tok` is the cached next token and `_hasNext` is true) and that
+	 * token is not the `<eof-token>` - the hot "peek, decide, advance" sites where
+	 * both always hold. Callers that can't guarantee a non-EOF cached token use
+	 * `consume` / `discard` instead.
+	 */
+	advance(): void;
+
+	/**
+	 * Step over the whitespace the next token would be, without tokenizing it -
+	 * for the sites that discard whitespace tokens. No-op while a token is cached.
+	 */
+	skipWhitespace(): void;
+
+	/**
+	 * Step over the run of selector-prelude leaves a skip-mode parse drops (CSS
+	 * Syntax §5.4.3's "append to prelude", which skip mode does not do), without
+	 * lexing one token each. Only valid where every leaf up to the next
+	 * `BC_PRELUDE_STOP` code point is dropped whatever it is - which in
+	 * `consumeAQualifiedRule` is once the two tokens the `--foo: {`
+	 * disambiguation reads have both been seen. No-op while a token is cached.
+	 */
+	skipPreludeLeaves(): void;
+
+	/**
+	 * Mark (CSS Syntax §3 "mark") - push the current cursor position.
+	 */
+	mark(): void;
+
+	/**
+	 * Restore a mark (CSS Syntax §3 "restore a mark") - pop the last mark and
+	 * rewind the cursor to it. The rewound span is re-tokenized on the next read;
+	 * already-fired comments are not re-fired (`_commentHigh`).
+	 */
+	restoreMark(): void;
+
+	/**
+	 * Rewind the cursor to `pos`, an offset `_pos` held, as `restoreMark` does
+	 * for a mark the caller kept itself.
+	 */
+	rewind(pos: number): void;
+
+	/**
+	 * Discard a mark (CSS Syntax §3 "discard a mark") - pop without rewinding.
+	 */
+	discardMark(): void;
 }
 
 /**
@@ -8069,6 +7917,16 @@ declare interface CssTransformOptions {
 	 * write the selector list a `@custom-selector` names as `:is(...)` wherever a selector asks for it, and drop the rule that named it
 	 */
 	customSelectors?: boolean;
+
+	/**
+	 * write the positive `z-index` levels the stylesheet uses as `1`, `2`, ... in the order they stack; off by default, since a level set elsewhere stacks against the old ones
+	 */
+	rebaseZIndex?: boolean;
+
+	/**
+	 * give each `@keyframes` the stylesheet defines a shorter name, and write that name wherever an `animation` value names it; off by default, since a name read elsewhere is no longer defined
+	 */
+	renameKeyframes?: boolean;
 
 	/**
 	 * write a family of longhands as the one shorthand that sets them
@@ -8130,7 +7988,7 @@ declare interface CssTransformOptions {
 	 */
 	shortenValues?: boolean;
 }
-declare interface CssVisitorMap<S = unknown> {
+declare interface CssVisitorMap<S = undefined> {
 	"1"?:
 		| VisitorFn<CssNodePath<1, S>>
 		| {
@@ -8305,13 +8163,6 @@ declare interface DecodedEntitiesWithMap {
 	text: string;
 	map?: number[];
 }
-type DecodedSegment =
-	| [number]
-	| [number, number, number, number]
-	| [number, number, number, number, number];
-type DecodedSourceMap = Omit<RawSourceMap, "mappings"> & {
-	mappings: DecodedSegment[][];
-};
 declare interface DefaultHandlerOptions {
 	progressBar?: false | Required<ProgressPluginOptionsProgressBarBranch3Object>;
 	estimatedTime?: boolean;
@@ -8911,8 +8762,7 @@ declare interface DestructuringAssignmentProperty {
  * seen, so the expression parser can raise once it knows whether it is
  * parsing an expression or a binding pattern.
  */
-declare class DestructuringErrors {
-	constructor();
+declare abstract class DestructuringErrors {
 	shorthandAssign: number;
 	trailingComma: number;
 	parenthesizedAssign: number;
@@ -9359,6 +9209,66 @@ declare interface DotenvPluginOptions {
 	template?: string[];
 }
 
+/**
+ * terser's `mangle` options, as terser's `minify` defaults them.
+ */
+declare interface DriverMangleOptions {
+	/**
+	 * the names given so far, where names are cached
+	 */
+	cache: null | NameCacheEntry;
+
+	/**
+	 * whether names a scope reading `eval` sees are mangled
+	 */
+	eval: boolean;
+
+	/**
+	 * whether the output works around that engine
+	 */
+	ie8: boolean;
+
+	/**
+	 * which class names survive
+	 */
+	keepClassnames: boolean | RegExp;
+
+	/**
+	 * which function names survive
+	 */
+	keepFnames: boolean | RegExp;
+
+	/**
+	 * whether the source is a module
+	 */
+	module: boolean;
+
+	/**
+	 * where mangled names come from
+	 */
+	nthIdentifier: IdentifierSource;
+
+	/**
+	 * how property names are mangled, false where they are kept
+	 */
+	properties: false | GivenPropertyMangleOptions;
+
+	/**
+	 * the names never given
+	 */
+	reserved: string[];
+
+	/**
+	 * whether the output works around that engine
+	 */
+	safari10: boolean;
+
+	/**
+	 * whether top-level names are mangled
+	 */
+	toplevel: boolean;
+}
+
 declare interface DualModeResolve {
 	(
 		context: string,
@@ -9395,9 +9305,13 @@ declare abstract class ESMExportImportedSpecifierDependency extends ESMImportDep
 	ids: string[];
 	name: null | string;
 	activeExports: Set<string>;
-	otherStarExports: null | ReadonlyArray<ESMExportImportedSpecifierDependency>;
 	exportPresenceMode: ExportPresenceMode;
 	allStarExports: null | ESMStarExportsList;
+
+	/**
+	 * Earlier star exports, materialized only when a plugin reads the list.
+	 */
+	otherStarExports: null | ReadonlyArray<ESMExportImportedSpecifierDependency>;
 
 	/**
 	 * Returns id.
@@ -9587,7 +9501,7 @@ declare class ESMImportDependencyTemplate extends DependencyTemplate {
 	static getImportEmittedRuntime(
 		module: Module,
 		referencedModule: Module
-	): undefined | string | boolean | SortableSet<string>;
+	): undefined | string | boolean | SortableSet<string, string>;
 }
 declare abstract class ESMImportSideEffectDependency extends ESMImportDependency {
 	unusedSpecifiers?: UnusedSpecifiers;
@@ -9718,7 +9632,22 @@ declare interface EffectBasic {
 	 * the rule's value of the setting the effect is named for
 	 */
 	value?:
-		string | boolean | ResolveOptionsWebpackOptions | { [index: string]: any };
+		| string
+		| boolean
+		| ResolveOptionsWebpackOptions
+		| AssetGeneratorOptions
+		| EmptyGeneratorOptions
+		| CssGeneratorOptions
+		| CssModuleGeneratorOptions
+		| HtmlGeneratorOptions
+		| JsonGeneratorOptions
+		| AssetParserOptions
+		| EmptyParserOptions
+		| CssParserOptions
+		| CssModuleParserOptions
+		| JavascriptParserOptions
+		| JsonParserOptions
+		| { [index: string]: any };
 }
 
 /**
@@ -9776,12 +9705,12 @@ declare class ElectronTargetPlugin {
 			| "umd2"
 			| "jsonp"
 			| "system"
+			| "asset"
 			| "amd-async"
 			| "promise"
 			| "module-import"
 			| "script"
 			| "node-commonjs"
-			| "asset"
 			| "asset-url"
 			| "css-import"
 			| "css-url"
@@ -10240,10 +10169,11 @@ declare interface EntryOptionPluginHooks {
 		undefined | string
 	>;
 }
-type EntryOptions = { name?: string; worklet?: boolean } & Omit<
-	EntryDescriptionNormalized,
-	"import"
->;
+type EntryOptions = {
+	name?: string;
+	worklet?: boolean;
+	classicWorker?: boolean;
+} & Omit<EntryDescriptionNormalized, "import">;
 declare class EntryPlugin {
 	/**
 	 * An entry plugin which will handle creation of the EntryDependency
@@ -10358,6 +10288,18 @@ declare interface Environment {
 	document?: boolean;
 
 	/**
+	 * The environment supports `ChildNode.remove()` and `ParentNode.append()`.
+	 * @since 5.114.0
+	 */
+	domAppendRemove?: boolean;
+
+	/**
+	 * The environment supports iterating `HTMLCollection` and `NodeList` with 'for of'.
+	 * @since 5.114.0
+	 */
+	domIterable?: boolean;
+
+	/**
 	 * The environment supports an async import() function to import EcmaScript modules.
 	 */
 	dynamicImport?: boolean;
@@ -10428,6 +10370,12 @@ declare interface Environment {
 	 * The environment supports `node:` prefix for Node.js core modules.
 	 */
 	nodePrefixForCoreModules?: boolean;
+
+	/**
+	 * The environment supports `Object.assign`.
+	 * @since 5.114.0
+	 */
+	objectAssign?: boolean;
 
 	/**
 	 * The environment supports optional chaining ('obj?.a' or 'obj?.()').
@@ -10635,56 +10583,6 @@ declare interface EstreeSource {
 type EstreeSourceItem = null | number | EstreeSource;
 
 /**
- * ESTree objects read the way a `SyntaxTree` is, `toEstreeObject`'s way back:
- * an object takes an id when a read first reaches it, and nothing is copied.
- * @experimental exposed through `webpack.javascript.syntax.parser`; unstable API
- */
-declare class EstreeView {
-	constructor();
-	add(object: NodeEstreeIndex): number;
-	object(node: number): NodeEstreeIndex;
-
-	/**
-	 * Forgets every id, for the next read.
-	 */
-	reset(): void;
-
-	/**
-	 * Reads a statement as holding a directive its object does not mark, as
-	 * the tree's `setPart` does: another parser may leave `directive` off.
-	 */
-	markDirective(statement: NodeEstreeIndex, directive: string): void;
-	type(node: number): number;
-	start(node: number): number;
-	end(node: number): number;
-	range(node: number): [number, number];
-	name(node: number): string;
-	value(
-		node: number
-	):
-		| undefined
-		| null
-		| string
-		| number
-		| bigint
-		| boolean
-		| RegExp
-		| { cooked?: null | string; raw: string };
-	fieldCount(field: number, node: number): number;
-	field(i: number, field: number, node: number): number;
-	flag(flag: number, node: number): boolean;
-	textOf(part: number, node: number): null | string;
-	legacyAssert(node: number): boolean;
-
-	/**
-	 * Pushes a node's children, holes left out, for a walk that reaches every
-	 * node without naming each type's fields: every property holding a node,
-	 * so a node type the tree has none for is walked into too.
-	 */
-	pushChildren(node: number, out: number[]): void;
-}
-
-/**
  * Cache validation token whose string representation identifies the build
  * inputs associated with a cached value.
  */
@@ -10741,6 +10639,18 @@ declare class EvalSourceMapDevToolPlugin {
 	 */
 	apply(compiler: Compiler): void;
 }
+type EvaluatedValue =
+	| undefined
+	| null
+	| string
+	| number
+	| bigint
+	| boolean
+	| symbol
+	| RegExp
+	| EvaluatedValue[]
+	| { [index: string]: EvaluatedValue }
+	| ((...args: EvaluatedValue[]) => EvaluatedValue);
 type ExcludeModulesType = "module" | "chunk" | "root-of-chunk" | "nested";
 
 /**
@@ -10838,8 +10748,6 @@ declare interface ExistenceOnlyTimeEntryTypesIndex {}
  * Enables/Disables experiments (experimental features with relax SemVer compatibility).
  */
 declare interface Experiments {
-	[index: string]: any;
-
 	/**
 	 * Support WebAssembly as asynchronous EcmaScript Module. `"auto"` (the default) enables it unless a loader is registered for WebAssembly files.
 	 * @since 5.0.0
@@ -10925,7 +10833,7 @@ declare interface Experiments {
 	threads?: boolean | ThreadsOptions;
 
 	/**
-	 * Enable typescript support. `"auto"` (the default) enables the built-in TypeScript support when Node.js supports it (>= 22.6) and no loader is registered for TypeScript files.
+	 * Enable typescript support. `"auto"` (the default) enables the built-in TypeScript support when no loader is registered for TypeScript files.
 	 * @since 5.107.0
 	 * @experimental
 	 */
@@ -11021,7 +10929,7 @@ declare interface ExperimentsNormalized {
 	threads?: false | ThreadsOptions;
 
 	/**
-	 * Enable typescript support. `"auto"` (the default) enables the built-in TypeScript support when Node.js supports it (>= 22.6) and no loader is registered for TypeScript files.
+	 * Enable typescript support. `"auto"` (the default) enables the built-in TypeScript support when no loader is registered for TypeScript files.
 	 * @since 5.107.0
 	 * @experimental
 	 */
@@ -11236,7 +11144,7 @@ type ExportModeType =
 	| "reexport-undefined"
 	| "normal-reexport"
 	| "dynamic-reexport";
-type ExportPresenceMode = 0 | 1 | 2 | 3;
+type ExportPresenceMode = 0 | 1 | 3 | 2;
 
 /**
  * Defines the export spec type used by this module.
@@ -11779,8 +11687,8 @@ declare class ExternalModule extends Module {
 	static KINDS: Set<
 		| "html"
 		| "runtime"
-		| "normal"
 		| "css"
+		| "normal"
 		| "context"
 		| "remote"
 		| "consume-shared"
@@ -11796,7 +11704,7 @@ declare class ExternalModule extends Module {
 }
 type ExternalModuleBuildInfo = exports.KnownBuildInfo &
 	Record<string, any> &
-	KnownExternalModuleBuildInfo;
+	exports.KnownExternalModuleBuildInfo;
 declare interface ExternalModuleInfo {
 	type: "external";
 
@@ -11810,7 +11718,7 @@ declare interface ExternalModuleInfo {
 	 */
 	eager: boolean;
 	module: Module;
-	runtimeCondition?: string | boolean | SortableSet<string>;
+	runtimeCondition?: string | boolean | SortableSet<string, string>;
 	nonDeferAccess: boolean;
 	index: number;
 
@@ -11895,6 +11803,11 @@ declare interface ExternalModuleInfo {
 	 */
 	exportsTypeNonStrict?:
 		"namespace" | "dynamic" | "default-only" | "default-with-named";
+
+	/**
+	 * the exported name of each binding referenced from a module linked across chunks, which the chunk imports natively
+	 */
+	linkedImports?: Map<string, string>;
 }
 type ExternalModuleRequest = string | string[] | RequestRecord;
 type Externals =
@@ -11939,12 +11852,12 @@ declare class ExternalsPlugin {
 			| "umd2"
 			| "jsonp"
 			| "system"
+			| "asset"
 			| "amd-async"
 			| "promise"
 			| "module-import"
 			| "script"
 			| "node-commonjs"
-			| "asset"
 			| "asset-url"
 			| "css-import"
 			| "css-url"
@@ -11970,12 +11883,12 @@ declare class ExternalsPlugin {
 		| "umd2"
 		| "jsonp"
 		| "system"
+		| "asset"
 		| "amd-async"
 		| "promise"
 		| "module-import"
 		| "script"
 		| "node-commonjs"
-		| "asset"
 		| "asset-url"
 		| "css-import"
 		| "css-url"
@@ -12082,12 +11995,12 @@ type ExternalsType =
 	| "umd2"
 	| "jsonp"
 	| "system"
+	| "asset"
 	| "amd-async"
 	| "promise"
 	| "module-import"
 	| "script"
 	| "node-commonjs"
-	| "asset"
 	| "asset-url"
 	| "css-import"
 	| "css-url";
@@ -12562,7 +12475,8 @@ type GeneratedValue =
 	| number
 	| bigint
 	| boolean
-	| Function
+	| CallableFunction
+	| NewableFunction
 	| RegExp
 	| PromiseLike<CodeValuePrimitive>;
 declare class Generator<TModule extends NormalModule = NormalModule> {
@@ -12623,8 +12537,29 @@ declare class Generator<TModule extends NormalModule = NormalModule> {
 		requestShortener?: RequestShortener
 	): string;
 }
-declare interface GeneratorOptions {
-	[index: string]: any;
+type GeneratorHook<T extends string> =
+	T extends keyof exports.ParsersAndGeneratorsByModuleType
+		? SyncHook<
+				[
+					exports.ParsersAndGeneratorsByModuleType[T][2],
+					exports.ParsersAndGeneratorsByModuleType[T][3]
+				]
+			>
+		: SyncHook<[Generator, RuleSetGeneratorOptions]>;
+
+/**
+ * The `generator` hooks, each over its module type's `ParsersAndGeneratorsByModuleType` entry.
+ */
+declare interface GeneratorHookMap {
+	name?: string;
+	for<T extends string>(key: T): GeneratorHook<T>;
+	get<T extends string>(key: T): undefined | GeneratorHook<T>;
+	intercept(
+		interceptor: HookMapInterceptor<
+			SyncHook<[Generator, RuleSetGeneratorOptions]>,
+			string
+		>
+	): void;
 }
 type GeneratorOptionsByModuleType = GeneratorOptionsByModuleTypeKnown &
 	GeneratorOptionsByModuleTypeUnknown;
@@ -12766,8 +12701,8 @@ declare class GetChunkFilenameRuntimeModule extends RuntimeModule {
 	static KINDS: Set<
 		| "html"
 		| "runtime"
-		| "normal"
 		| "css"
+		| "normal"
 		| "context"
 		| "remote"
 		| "consume-shared"
@@ -12802,13 +12737,14 @@ declare interface GetOptionsMethod<OptionsType> {
 		check?: PrecompiledCheck<OptionsType>
 	): OptionsType;
 }
-type GivenCompressOptions = Omit<Partial<any>, "globalDefs"> & {
+type GivenCompressOptions = Omit<Partial<CompressOptions>, "globalDefs"> & {
 	globalDefs?: false | object;
-} & TerserCompressAliases;
+} & TerserCompressAliases &
+	TerserOnlyCompressOptions;
 
 /**
  * terser's `format` options as a caller gives them; `sourceMap` is left out,
- * as the minify writes it from the top-level `sourceMap` option.
+ * as the minify writes a map from the `SourceProcessor`'s `source` option.
  */
 declare interface GivenFormatOptions {
 	code?: boolean;
@@ -12866,11 +12802,6 @@ declare interface GivenFormatOptions {
 	width?: number;
 
 	/**
-	 * whether properties are written in shorthand, undefined until read from `ecma`
-	 */
-	shorthand?: boolean;
-
-	/**
 	 * whether only ASCII is written
 	 */
 	asciiOnly?: boolean;
@@ -12919,6 +12850,11 @@ declare interface GivenFormatOptions {
 	 * whether a shebang is kept
 	 */
 	shebang?: boolean;
+
+	/**
+	 * whether properties are written in shorthand, undefined until read from `ecma`
+	 */
+	shorthand?: boolean;
 
 	/**
 	 * whether the output works around that engine
@@ -12996,13 +12932,13 @@ declare interface GivenFormatOptions {
 	wrap_iife?: boolean;
 	spidermonkey?: boolean;
 }
-type GivenMangleOptions = Omit<Partial<any>, "properties"> & {
-	properties?: boolean | any;
+type GivenMangleOptions = Omit<Partial<DriverMangleOptions>, "properties"> & {
+	properties?: boolean | GivenPropertyMangleOptions;
 } & TerserMangleAliases;
-type GivenSourceMapOptions = Omit<Partial<any>, "content"> & {
-	content?:
-		null | string | object | RawSourceMap | DecodedSourceMap | IndexSourceMap;
-};
+type GivenPropertyMangleOptions = Omit<
+	Partial<PropertyMangleOptions>,
+	"cache"
+> & { cache?: null | NameCacheEntry } & TerserPropertyAliases;
 
 /**
  * Match glob patterns against the value, `!` in front of a pattern excludes it. Path separators are normalized to `/` on every OS, and a relative pattern matches at any depth.
@@ -13030,10 +12966,10 @@ declare interface GotHandler<T> {
 /**
  * Defines the group config type used by this module.
  */
-declare interface GroupConfig<T, R> {
-	getKeys: (item: T) => undefined | string[];
-	getOptions?: (name: string, items: T[]) => GroupOptionsSmartGrouping;
-	createGroup: (key: string, children: T[], items: T[]) => R;
+declare interface GroupConfig<I, G> {
+	getKeys: (item: I) => undefined | string[];
+	getOptions?: (name: string, items: I[]) => GroupOptionsSmartGrouping;
+	createGroup: (key: string, children: I[], items: I[]) => G;
 }
 declare interface GroupNames {
 	[index: string]: true | BranchID[];
@@ -13160,7 +13096,7 @@ declare interface HMRJavascriptParserHooks {
 	 * `hotAcceptCallback` for a tap reading the callback by id
 	 */
 	hotAcceptCallbackByPath: SyncBailHook<
-		[JavascriptNodeReader, number, string[]],
+		[JavascriptNodeReader, number, string[], undefined | ImportAttributes],
 		void
 	>;
 
@@ -13168,7 +13104,7 @@ declare interface HMRJavascriptParserHooks {
 	 * `hotAcceptWithoutCallback` for a tap reading the call by id
 	 */
 	hotAcceptWithoutCallbackByPath: SyncBailHook<
-		[JavascriptNodeReader, number, string[]],
+		[JavascriptNodeReader, number, string[], undefined | ImportAttributes],
 		void
 	>;
 }
@@ -13281,7 +13217,7 @@ declare interface HashedModuleIdsPluginOptions {
 	hashDigestLength?: number;
 
 	/**
-	 * The hashing algorithm to use, defaults to 'md4'. All functions from Node.JS' crypto.createHash are supported.
+	 * The hashing algorithm to use, defaults to `output.hashFunction`. All functions from Node.JS' crypto.createHash are supported.
 	 */
 	hashFunction?: string | typeof Hash;
 }
@@ -13351,21 +13287,7 @@ declare interface HotUpdateCssManifest {
 	l?: ChunkId[];
 	n?: Record<ChunkId, string>;
 }
-
-/**
- * The manifest a runtime downloads first in a hot update; every download handler gets it
- * whole, so a plugin adds a field here for its own handler. It is sent as JSON; the field stays open so a
- * plugin's interface-typed value, which carries no index signature, still fits.
- */
-declare interface HotUpdateManifest {
-	[index: string]: unknown;
-	c: ChunkId[];
-	r: ChunkId[];
-	m: ModuleId[];
-	f?: ChunkId[];
-	s?: ModuleId[];
-	css?: HotUpdateCssManifest;
-}
+type HotUpdateManifest = exports.KnownHotUpdateManifest & Record<string, any>;
 
 /**
  * What a plugin needs to fill its manifest field.
@@ -13454,6 +13376,7 @@ declare interface HtmlEntryInfo {
 		| "modulepreload";
 	css?: boolean;
 	chunkName?: string;
+	noscript?: boolean;
 }
 type HtmlFaviconIcon =
 	| string
@@ -13539,8 +13462,8 @@ declare interface HtmlInjectTagsContext {
 }
 type HtmlModuleBuildInfo = exports.KnownBuildInfo &
 	Record<string, any> &
-	KnownNormalModuleBuildInfo &
-	KnownHtmlModuleBuildInfo;
+	exports.KnownNormalModuleBuildInfo &
+	exports.KnownHtmlModuleBuildInfo;
 declare class HtmlModulesPlugin {
 	constructor();
 
@@ -13635,7 +13558,7 @@ declare interface HtmlMutableTag {
 	 */
 	remove?: boolean;
 }
-type HtmlNodePath<T = number, S = unknown> = Omit<
+type HtmlNodePath<T = number, S = undefined> = Omit<
 	HtmlSyntaxPath,
 	| "flag"
 	| "node"
@@ -13716,14 +13639,14 @@ type HtmlNodePath<T = number, S = unknown> = Omit<
 			{
 				"1": never;
 				"2": never;
-				"3": 1 | 2 | 4;
+				"3": 1 | 4 | 2;
 				"4": never;
 				"5": never;
 				"6": never;
 				"7": never;
 				"8": never;
 			},
-			1 | 2 | 4
+			1 | 4 | 2
 		>,
 		n?: R
 	): boolean;
@@ -13733,14 +13656,14 @@ type HtmlNodePath<T = number, S = unknown> = Omit<
 			{
 				"1": never;
 				"2": never;
-				"3": 1 | 3 | 4 | 5;
+				"3": 1 | 4 | 3 | 5;
 				"4": never;
 				"5": never;
 				"6": 6 | 7;
 				"7": never;
 				"8": 1 | 2;
 			},
-			1 | 2 | 3 | 4 | 5 | 6 | 7
+			1 | 4 | 3 | 2 | 5 | 6 | 7
 		>,
 		n?: R
 	): null | [number, number];
@@ -13750,14 +13673,14 @@ type HtmlNodePath<T = number, S = unknown> = Omit<
 			{
 				"1": never;
 				"2": never;
-				"3": 1 | 3 | 4 | 5;
+				"3": 1 | 4 | 3 | 5;
 				"4": never;
 				"5": never;
 				"6": 6 | 7;
 				"7": never;
 				"8": 1 | 2;
 			},
-			1 | 2 | 3 | 4 | 5 | 6 | 7
+			1 | 4 | 3 | 2 | 5 | 6 | 7
 		>,
 		n?: R
 	): number;
@@ -13767,14 +13690,14 @@ type HtmlNodePath<T = number, S = unknown> = Omit<
 			{
 				"1": never;
 				"2": never;
-				"3": 1 | 3 | 4 | 5;
+				"3": 1 | 4 | 3 | 5;
 				"4": never;
 				"5": never;
 				"6": 6 | 7;
 				"7": never;
 				"8": 1 | 2;
 			},
-			1 | 2 | 3 | 4 | 5 | 6 | 7
+			1 | 4 | 3 | 2 | 5 | 6 | 7
 		>,
 		n?: R
 	): number;
@@ -13796,7 +13719,7 @@ type HtmlNodePath<T = number, S = unknown> = Omit<
 		n?: R
 	): null | string;
 };
-type HtmlNodeType = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8;
+type HtmlNodeType = 1 | 4 | 3 | 2 | 5 | 6 | 7 | 8;
 type HtmlNormalModule = NormalModule & { buildInfo?: HtmlModuleBuildInfo };
 declare interface HtmlParseOptions {
 	/**
@@ -13926,11 +13849,11 @@ declare interface HtmlParserOptions {
 							| "css-url"
 							| "stylesheet"
 							| "script-module"
+							| "srcdoc"
 							| "src"
 							| "srcset"
 							| "stylesheet-style"
-							| "stylesheet-style-attribute"
-							| "srcdoc";
+							| "stylesheet-style-attribute";
 				  }
 		  )[];
 
@@ -13952,8 +13875,8 @@ declare interface HtmlParserOptions {
 declare interface HtmlParts {
 	types: HtmlNodeType;
 	field: 1 | 2;
-	flag: 1 | 2 | 4;
-	part: 1 | 2 | 3 | 4 | 5 | 6 | 7;
+	flag: 1 | 4 | 2;
+	part: 1 | 4 | 3 | 2 | 5 | 6 | 7;
 	text: 6 | 7;
 	fields: {
 		"1": never;
@@ -13968,7 +13891,7 @@ declare interface HtmlParts {
 	flags: {
 		"1": never;
 		"2": never;
-		"3": 1 | 2 | 4;
+		"3": 1 | 4 | 2;
 		"4": never;
 		"5": never;
 		"6": never;
@@ -13978,7 +13901,7 @@ declare interface HtmlParts {
 	parts: {
 		"1": never;
 		"2": never;
-		"3": 1 | 3 | 4 | 5;
+		"3": 1 | 4 | 3 | 5;
 		"4": never;
 		"5": never;
 		"6": 6 | 7;
@@ -14022,6 +13945,31 @@ declare interface HtmlPrintOptions {
 	sortTokenLists?: boolean;
 	sortSvgSymbols?: boolean;
 	cleanupSvgStructure?: boolean;
+	removeSvgScripts?: boolean;
+	removeSvgTitles?: boolean;
+	removeSvgAttributes?: string[];
+	inlineSvgStyles?: boolean;
+	removeSvgElements?: { id?: string[]; class?: string[] };
+	removeSvgDescriptions?: boolean;
+	removeSvgRasterImages?: boolean;
+	removeSvgXlink?: boolean;
+	removeSvgDimensions?: boolean;
+	removeSvgViewBox?: boolean;
+	removeXmlDoctype?: boolean;
+	cleanupSvgIds?: boolean;
+	removeHiddenSvgElements?: boolean;
+	svgPrecision?: number;
+	convertSvgTransforms?: boolean;
+	applySvgTransforms?: boolean;
+	convertSvgCurvesToArcs?: boolean | "loose";
+	removeOffCanvasSvgPaths?: boolean;
+	removeUnknownSvgElements?: boolean;
+	removeUnknownSvgAttributes?: boolean | "unsafe";
+	removeDeprecatedSvgAttributes?: boolean | "unsafe";
+	collapseSvgAttributeWhitespace?: boolean;
+	svgAnglePrecision?: number;
+	inlineSvgStylePseudoClasses?: string[];
+	mergeDisjointSvgPaths?: boolean;
 	mergeSvgPaths?: boolean;
 	reuseSvgPaths?: boolean;
 	sortSvgDefinitions?: boolean;
@@ -14111,17 +14059,12 @@ declare interface HtmlProcessOptions {
 	skip?: HtmlAstSkip;
 
 	/**
-	 * print the safely-minified serialization (nodes rebuilt from source, inert comments dropped, opening-tag whitespace collapsed) as `process` walks, and return it (default false = walk only, return `""`)
-	 */
-	minimize?: boolean;
-
-	/**
 	 * which of the meaning-preserving rewrites the minifying print makes; each is on unless it is `false`
 	 */
 	transforms?: HtmlTransformOptions;
 
 	/**
-	 * collapse each run of HTML whitespace in text to a single space, except where an ancestor renders it verbatim; `"smart"` also drops what sits against a block edge and `"all"` drops every edge. In XML, remove only whitespace-only text in known SVG containers, preserving text, foreign content and `xml:space` (default false)
+	 * collapse each run of HTML whitespace in text to a single space, except where an ancestor renders it verbatim; `"smart"` also drops what sits against a block edge and `"all"` drops every edge. In XML, remove only whitespace-only text in known SVG containers, under `xml:space` too since that lays out text alone, preserving text and foreign content (default false)
 	 */
 	collapseWhitespace?: boolean | "all" | "conservative" | "smart";
 
@@ -14184,6 +14127,131 @@ declare interface HtmlProcessOptions {
 	 * when minifying XML, sort adjacent SVG symbol definitions by ID, preserving IDs and references unless document dependencies can observe order (default false)
 	 */
 	sortSvgSymbols?: boolean;
+
+	/**
+	 * when minifying XML, remove `script` elements, event handler and `srcdoc` attributes, `javascript:` and `vbscript:` URLs and links to HTML or SVG `data:` documents (default false)
+	 */
+	removeSvgScripts?: boolean;
+
+	/**
+	 * when minifying XML, move simple SVG stylesheet rules into the style attributes of the elements they match and drop the stylesheets and their classes (default false)
+	 */
+	inlineSvgStyles?: boolean;
+
+	/**
+	 * when minifying XML, remove attributes matching these `element:attribute:value` patterns of case-insensitive regular expressions, each matched whole (default none)
+	 */
+	removeSvgAttributes?: string[];
+
+	/**
+	 * when minifying XML, remove elements with these IDs or classes and their content (default none)
+	 */
+	removeSvgElements?: { id?: string[]; class?: string[] };
+
+	/**
+	 * when minifying XML, remove SVG `title` elements, which name the image for assistive technology and tooltips (default false)
+	 */
+	removeSvgTitles?: boolean;
+
+	/**
+	 * when minifying XML, remove SVG `desc` elements, which describe the image for assistive technology (default false)
+	 */
+	removeSvgDescriptions?: boolean;
+
+	/**
+	 * when minifying XML, remove SVG `image` elements referencing JPEG, PNG or GIF images (default false)
+	 */
+	removeSvgRasterImages?: boolean;
+
+	/**
+	 * when minifying XML, spell `xlink:href` as the SVG 2 `href` where an element has no `href`, a link's `xlink:show` as `target`, and drop `xlink:type="simple"` (default false)
+	 */
+	removeSvgXlink?: boolean;
+
+	/**
+	 * when minifying XML, remove the root `svg` element's `width` and `height`, moving plain ones into a missing `viewBox` (default false)
+	 */
+	removeSvgDimensions?: boolean;
+
+	/**
+	 * when minifying XML, remove a root `svg` element's `viewBox` that restates its plain `width` and `height` (default false)
+	 */
+	removeSvgViewBox?: boolean;
+
+	/**
+	 * when minifying XML, remove a DOCTYPE without an internal subset where no entity reference needs one (default false)
+	 */
+	removeXmlDoctype?: boolean;
+
+	/**
+	 * when minifying XML, remove IDs nothing in the document references and shorten the rest, unless document dependencies can read them (default false)
+	 */
+	cleanupSvgIds?: boolean;
+
+	/**
+	 * when minifying XML, remove ID-free SVG content hidden by `display="none"`, zero opacity or size, a `visibility` nothing inside sets back, or geometry that draws nothing (default false)
+	 */
+	removeHiddenSvgElements?: boolean;
+
+	/**
+	 * when minifying XML, merge adjacent paths of any shape with the same attributes whose bounds, stroke included, do not overlap; lossy, since anti-aliasing can blend a pixel both reach differently once merged (default false)
+	 */
+	mergeDisjointSvgPaths?: boolean;
+
+	/**
+	 * with `shortenSvgPathData`, bake each SVG path's `transform` into its points at `svgPrecision` decimals (3 when unset), scaling a stroke it scales; lossy (default false)
+	 */
+	applySvgTransforms?: boolean;
+
+	/**
+	 * with `shortenSvgPathData`, write SVG path cubic curves within `svgPrecision` decimals (3 when unset) of one circle as arcs of it, or with `"loose"` as svgo fits them, at quarter points and unrounded; lossy (default false)
+	 */
+	convertSvgCurvesToArcs?: boolean | "loose";
+
+	/**
+	 * when minifying XML, remove unprefixed attributes no SVG, ARIA or animation specification defines from SVG elements, keeping `data-`, `aria-`, `role` and event handlers, `role` too with `"unsafe"`; off where scripts or stylesheets depend on the document (default false)
+	 */
+	removeUnknownSvgAttributes?: boolean | "unsafe";
+
+	/**
+	 * when minifying XML, write `xml:lang` as `lang` in place of a `lang` it overrides, or with `"unsafe"` drop it (default false)
+	 */
+	removeDeprecatedSvgAttributes?: boolean | "unsafe";
+
+	/**
+	 * when minifying XML, trim every attribute value and collapse each run of whitespace in it to one space, `xmlns` included (default false)
+	 */
+	collapseSvgAttributeWhitespace?: boolean;
+
+	/**
+	 * with `convertSvgTransforms`, round the angle each transform turns by to this many decimal places, 0 to 15, before recomposing it (default unset)
+	 */
+	svgAnglePrecision?: number;
+
+	/**
+	 * with `inlineSvgStyles`, pseudo-classes, with or without their colon, to inline as if they always held (default none)
+	 */
+	inlineSvgStylePseudoClasses?: string[];
+
+	/**
+	 * when minifying XML, remove SVG-namespace elements no SVG specification defines, with their content, outside `switch`; off where scripts or stylesheets depend on the document (default false)
+	 */
+	removeUnknownSvgElements?: boolean;
+
+	/**
+	 * when minifying XML, remove unnamed paths whose bounds, stroke included, lie wholly outside the root `viewBox`, outside transforms, filters, markers and styles; lossy, since a viewport of another aspect ratio shows past the `viewBox` (default false)
+	 */
+	removeOffCanvasSvgPaths?: boolean;
+
+	/**
+	 * with `shortenSvgNumbers`, recompose each SVG transform list as the shortest list whose matrix matches it within `svgPrecision` decimals (3 when unset), so a matrix can become a rotation about a point; lossy (default false)
+	 */
+	convertSvgTransforms?: boolean;
+
+	/**
+	 * when minifying XML, round the SVG numbers and path data the shortening switches shorten to this many decimal places, a whole number from 0 to 15 (default: exact)
+	 */
+	svgPrecision?: number;
 
 	/**
 	 * drop an attribute whose value is the element's own default; `true` is `"smart"`, and `"all"` also drops the spec defaults a selector can match, and with them a value naming no keyword where that says the same (default false)
@@ -14344,9 +14412,10 @@ declare interface HtmlResourceHintWebpackOptions {
  * ```
  * @experimental exposed as `webpack.html.syntax.SourceProcessor`; unstable API
  */
-declare class HtmlSourceProcessor<TState = unknown> extends SourceProcessor<
+declare class HtmlSourceProcessor<TState = undefined> extends SourceProcessor<
 	HtmlSyntaxPath,
 	number,
+	string,
 	HtmlProcessOptions,
 	HtmlPrintOptions,
 	HtmlParts,
@@ -14363,6 +14432,34 @@ declare class HtmlSourceProcessor<TState = unknown> extends SourceProcessor<
 }
 
 /**
+ * The state of the parse, walk and print reading one HTML document: the
+ * tokenizer and tree builder, the per-run options and cursors; the columns are
+ * its `SyntaxTree`. A run a visitor starts parks it in a spare (see `swapTrees`).
+ * @experimental exposed as `webpack.html.syntax.parser.Parser`; unstable API
+ */
+declare class HtmlSyntaxParser extends HtmlTokenizer {
+	constructor();
+	inputHasCr: boolean;
+	nextAmpersand: number;
+	inputHasNul: boolean;
+	skipText: boolean;
+
+	/**
+	 * the insertion mode, a `MODE_*`
+	 */
+	mode: number;
+	framesetOk: boolean;
+	pendAttrStart: number;
+	pendAttrDropped: boolean;
+	fosterParenting: boolean;
+	tokenEnd: number;
+	swallowNextNewline: boolean;
+	eofInTag: boolean;
+	selfClosingAcknowledged: boolean;
+	head: number;
+}
+
+/**
  * The path every visitor of an HTML `SourceProcessor` run receives, its reads
  * defaulting to the node the walk is at; outside a walk it is `A`, read by
  * passing the node a parse returned. Every field a consumer reads goes through
@@ -14370,7 +14467,6 @@ declare class HtmlSourceProcessor<TState = unknown> extends SourceProcessor<
  * valid until the next `parseHtml`.
  */
 declare abstract class HtmlSyntaxPath {
-	state: unknown;
 	get node(): number;
 	get parent(): null | number;
 
@@ -14388,6 +14484,23 @@ declare abstract class HtmlSyntaxPath {
 	 * Stop the walk: no visitor fires after the current one returns.
 	 */
 	stop(): void;
+
+	/**
+	 * Print the current node as `text` in place of what the printer writes; on a
+	 * walk that prints nothing it does nothing. Replaced from `exit`, an element
+	 * already printed in pieces keeps what it printed.
+	 */
+	replace(text: string): void;
+
+	/**
+	 * Print nothing for the current node, as `replace("")`.
+	 */
+	remove(): void;
+
+	/**
+	 * Walks the parent links, so a `<template>`'s content ends at its fragment.
+	 */
+	ancestor(level: number): number;
 
 	/**
 	 * Walks the parent links, so a `<template>`'s content ends at its fragment.
@@ -14612,6 +14725,186 @@ declare interface HtmlTokenCallbacks {
 	 */
 	scripting?: boolean;
 }
+
+/**
+ * The WHATWG HTML tokenizer (§13.2.5), its state in fields. Each token goes to
+ * the `on*` handler of its kind, which `SyntaxParser` overrides.
+ */
+declare abstract class HtmlTokenizer {
+	/**
+	 * Handles a start tag token. Returns where to tokenize on from.
+	 */
+	onOpenTag(
+		input: string,
+		start: number,
+		end: number,
+		nameStart: number,
+		nameEnd: number,
+		selfClosing: boolean
+	): number;
+
+	/**
+	 * Handles an end tag token. Returns where to tokenize on from.
+	 */
+	onCloseTag(
+		input: string,
+		start: number,
+		end: number,
+		nameStart: number,
+		nameEnd: number
+	): number;
+
+	/**
+	 * Handles a run of character tokens.
+	 */
+	onText(input: string, start: number, end: number): void;
+
+	/**
+	 * Handles an attribute of the tag being read. Returns where to tokenize on
+	 * from, `next` (past the value's closing quote, if any) when it reads on.
+	 */
+	onAttribute(
+		input: string,
+		nameStart: number,
+		nameEnd: number,
+		valueStart: number,
+		valueEnd: number,
+		quoteType: number,
+		next: number
+	): number;
+
+	/**
+	 * Handles a comment token, which a CDATA section and a bogus comment also are.
+	 */
+	onComment(
+		input: string,
+		start: number,
+		end: number,
+		dataStart: number,
+		dataEnd: number
+	): number;
+
+	/**
+	 * Handles a DOCTYPE token. Returns where to tokenize on from.
+	 */
+	onDoctype(
+		input: string,
+		start: number,
+		end: number,
+		nameStart: number,
+		nameEnd: number,
+		publicStart: number,
+		publicEnd: number,
+		systemStart: number,
+		systemEnd: number,
+		forceQuirks: boolean
+	): number;
+
+	/**
+	 * Handles a parse error the tokenizer found.
+	 */
+	onParseError(
+		input: string,
+		code: string,
+		start: number,
+		end: number,
+		severity: ParseErrorSeverity
+	): void;
+
+	/**
+	 * Whether the adjusted current node is in a foreign (SVG/MathML) namespace,
+	 * where a `<![CDATA[` opens a CDATA section.
+	 */
+	isForeign(): boolean;
+
+	/**
+	 * Whether the tree builder will not switch the content mode for this start
+	 * tag, so the tokenizer stays in the data state.
+	 */
+	vetoesContentMode(name: string): boolean;
+
+	/**
+	 * Handles an XML start tag, after its attributes.
+	 */
+	onXmlOpenTag(
+		input: string,
+		start: number,
+		end: number,
+		nameStart: number,
+		nameEnd: number,
+		selfClosing: boolean
+	): void;
+
+	/**
+	 * Handles an XML end tag.
+	 */
+	onXmlCloseTag(
+		input: string,
+		start: number,
+		end: number,
+		nameStart: number,
+		nameEnd: number
+	): void;
+
+	/**
+	 * Handles a run of XML character data.
+	 */
+	onXmlText(input: string, start: number, end: number): void;
+
+	/**
+	 * Handles an attribute of the XML start tag being read.
+	 */
+	onXmlAttribute(
+		input: string,
+		nameStart: number,
+		nameEnd: number,
+		valueStart: number,
+		valueEnd: number,
+		quoteType: number
+	): void;
+
+	/**
+	 * Handles an XML comment, CDATA section or processing instruction.
+	 */
+	onXmlComment(
+		input: string,
+		start: number,
+		end: number,
+		dataStart: number,
+		dataEnd: number
+	): void;
+
+	/**
+	 * Handles an XML document type declaration.
+	 */
+	onXmlDoctype(
+		input: string,
+		start: number,
+		end: number,
+		nameStart: number,
+		nameEnd: number,
+		publicStart: number,
+		publicEnd: number,
+		systemStart: number,
+		systemEnd: number,
+		forceQuirks: boolean,
+		subsetStart: number,
+		subsetEnd: number
+	): void;
+
+	/**
+	 * Tokenize `input` from `pos`, calling this tokenizer's handlers. The input is
+	 * released afterwards, also when a handler throws.
+	 */
+	tokenize(input: string, pos: number, fragmentContext?: string): number;
+
+	/**
+	 * Tokenize XML 1.0 markup (§2.4-§4.1) into its `onXml*` handlers, so one
+	 * tree builder serves both. Never throws: a document that is not well-formed
+	 * reads on the way a lenient processor would, reporting nothing.
+	 */
+	tokenizeXml(input: string, pos: number): number;
+}
 declare interface HtmlTransformHtmlContext {
 	outputName: string;
 }
@@ -14665,7 +14958,7 @@ declare interface HtmlTransformTagsContext {
 	outputName: string;
 	html: string;
 }
-declare interface HtmlVisitorMap<S = unknown> {
+declare interface HtmlVisitorMap<S = undefined> {
 	"1"?:
 		| VisitorFn<HtmlNodePath<1, S>>
 		| {
@@ -15267,18 +15560,6 @@ type ImportSource =
 type Imported = true | [string, string][];
 
 /**
- * a map made of sections, each a map of its own, or its JSON
- */
-declare interface IndexSourceMap {
-	version: number;
-	file?: string;
-	sections: {
-		offset: { line: number; column: number };
-		map: string | RawSourceMap | DecodedSourceMap | IndexSourceMap;
-	}[];
-}
-
-/**
  * Options for infrastructure level logging.
  */
 declare interface InfrastructureLogging {
@@ -15421,6 +15702,36 @@ declare class InitFragment<GenerateContext> {
 	 * @deprecated
 	 */
 	static STAGE_ASYNC_HARMONY_IMPORTS: number;
+}
+
+/**
+ * Where a module run in an init function moves its code: function declarations stay at the top level, the rest runs in the init function.
+ */
+declare interface InitLayout {
+	/**
+	 * the length of the module's generated code
+	 */
+	length: number;
+
+	/**
+	 * where each top-level function declaration starts and ends, in source order
+	 */
+	functions: [number, number][];
+
+	/**
+	 * the names those declare, which need no hoisted `var`
+	 */
+	functionNames: Set<string>;
+
+	/**
+	 * the start, inclusive end and replacement of each edit turning a declaration the init function would scope into an assignment
+	 */
+	edits: [number, number, string][];
+
+	/**
+	 * where each top-level class declaration starts and ends, and the name it declares
+	 */
+	classes: [number, number, string][];
 }
 declare abstract class InlinedUsedName {
 	value: InlinedValue;
@@ -15646,11 +15957,11 @@ declare abstract class JavascriptGenerator extends Generator<JavascriptNormalMod
 }
 type JavascriptModuleBuildInfo = exports.KnownBuildInfo &
 	Record<string, any> &
-	KnownNormalModuleBuildInfo &
-	KnownJavascriptModuleBuildInfo;
+	exports.KnownNormalModuleBuildInfo &
+	exports.KnownJavascriptModuleBuildInfo;
 type JavascriptModuleBuildMeta = exports.KnownBuildMeta &
 	Record<string, any> &
-	KnownJavascriptModuleBuildMeta;
+	exports.KnownJavascriptModuleBuildMeta;
 declare class JavascriptModulesPlugin {
 	constructor(options?: object);
 	options: object;
@@ -16230,7 +16541,7 @@ declare class JavascriptModulesPlugin {
 declare interface JavascriptNodeReader {
 	/**
 	 * A node's ESTree object, as `estree` makes it: a path's way to an object
-	 * for code that still reads one, as `EstreeView#object` is the view's.
+	 * for code that still reads one.
 	 */
 	object: (
 		node: number
@@ -16411,6 +16722,16 @@ declare interface JavascriptParseOptions {
 	 * whether `import defer` and `import source` parse, as they always do without the option
 	 */
 	importPhases?: boolean;
+
+	/**
+	 * whether TypeScript's erasable syntax is read and skipped, as Node.js's type stripping removes it; the tree holds the JavaScript alone
+	 */
+	typescript?: boolean;
+
+	/**
+	 * with `typescript`, where to collect what was skipped, three numbers a range: its start, its end and the character its blanking writes at its start (0 for none), so blanking each range keeps the text the JavaScript the tree reads
+	 */
+	typeRanges?: number[];
 
 	/**
 	 * whether to record the names and scopes a scope analysis reads, on the tree; a log given is emptied and refilled, so one can serve every parse
@@ -18568,6 +18889,13 @@ declare class JavascriptParser extends Parser<BuiltJavascriptModule> {
 	): boolean;
 
 	/**
+	 * Whether the token after an expression ending at `pos` both starts a
+	 * statement and could continue other code put in its place: a bare `yield`
+	 * or a block-bodied arrow function ends a statement before `(`, `[` or `/`.
+	 */
+	isFollowedByContinuableToken(pos: number): boolean;
+
+	/**
 	 * How many statements the walk is in, as `statementPath.length` counts them
 	 * without making their objects: `1` at a top-level statement.
 	 */
@@ -18703,7 +19031,7 @@ declare class JavascriptParser extends Parser<BuiltJavascriptModule> {
 		name: string,
 		tag: symbol | Tag<T>,
 		data?: T,
-		flags?: 0 | 1 | 2 | 4
+		flags?: 0 | 1 | 4 | 2
 	): void;
 
 	/**
@@ -18986,6 +19314,12 @@ declare interface JavascriptParserOptions {
 	browserify?: boolean;
 
 	/**
+	 * How `output.module` builds a worker created with `type: "classic"`: "module" rewrites it to a module worker, "preserve" keeps it a classic script, which can call `importScripts()`.
+	 * @since 5.114.0
+	 */
+	classicWorker?: "module" | "preserve";
+
+	/**
 	 * Enable/disable parsing of CommonJs syntax.
 	 */
 	commonjs?: boolean;
@@ -19242,9 +19576,10 @@ declare interface JavascriptParserOptions {
 	 */
 	wrappedContextRegExp?: RegExp;
 }
-type JavascriptParserState = ParserStateBase<BuiltJavascriptModule> &
-	Record<string, any> &
-	KnownJavascriptParserState;
+type JavascriptParserState = exports.KnownParserState & {
+	module: BuiltJavascriptModule;
+} & Record<string, any> &
+	exports.KnownJavascriptParserState;
 type JavascriptParserTag<T = TagData> = symbol & { readonly __tagData?: T };
 type JavascriptProcessOptions = JavascriptReadOptions &
 	Omit<MinifyOptions, "format" | "output" | "sourceMap" | "sourceType">;
@@ -19281,15 +19616,23 @@ declare interface JavascriptReadOptions {
  * @experimental exposed as `webpack.javascript.syntax.SourceProcessor`; unstable API
  */
 declare class JavascriptSourceProcessor<
-	TState = unknown
+	TState = undefined
 > extends SourceProcessor<
 	JavascriptSyntaxPath,
 	number,
+	| undefined
+	| null
+	| string
+	| number
+	| bigint
+	| boolean
+	| RegExp
+	| { cooked?: null | string; raw: string },
 	JavascriptProcessOptions,
 	PrintOptions,
 	AnyParts,
 	TState,
-	VisitorMapSourceProcessorObject_2<JavascriptSyntaxPath>
+	VisitorMap<JavascriptSyntaxPath & { readonly state: TState }>
 > {
 	constructor();
 	static PrintContext: typeof PrintContext;
@@ -19301,13 +19644,40 @@ declare class JavascriptSourceProcessor<
 }
 
 /**
+ * The ECMAScript parser webpack owns, ported from acorn 8.18.0 so the bundler
+ * ships no parser dependency. `WebpackParser` below subclasses it and
+ * overrides the hot paths.
+ * acorn source: https://github.com/acornjs/acorn/blob/8.18.0/acorn/src/state.js
+ */
+declare class JavascriptSyntaxParser extends JavascriptTokenizer {
+	constructor(
+		options: undefined | null | Partial<OptionsSyntaxParser>,
+		input: string,
+		startPos?: number
+	);
+	potentialArrowAt: number;
+	awaitIdentPos: number;
+	awaitPos: number;
+	yieldPos: number;
+	labels: LabelLike[];
+	undefinedExports: Record<string, NodeLike>;
+	scopeStack: ParserScope[];
+	privateNameStack: any[];
+	enterScope(flags: number): void;
+	[Symbol.iterator](): Iterator<Token, Token>;
+	static tokenizer(
+		input: string,
+		options?: Partial<OptionsSyntaxParser>
+	): JavascriptSyntaxParser;
+}
+
+/**
  * The path every visitor of a JavaScript `SourceProcessor` run receives, its
  * reads defaulting to the node the walk is at; outside a walk it is `A`, read by
  * passing the node a parse returned.
  * @experimental exposed through `webpack.javascript.syntax.SourceProcessor`; unstable API
  */
 declare abstract class JavascriptSyntaxPath {
-	state: unknown;
 	get node(): number;
 	get parent(): null | number;
 	get index(): number;
@@ -19349,6 +19719,11 @@ declare abstract class JavascriptSyntaxPath {
 	child(i: number, n?: number): number;
 	children(n?: number): number[];
 	fieldCount(field: number, n?: number): number;
+
+	/**
+	 * Walks a node and what it holds, each before its children in field order.
+	 */
+	findNode(node: number, test: (node: number) => undefined | boolean): boolean;
 	field(i: number, field: number, n?: number): number;
 	fieldNamed(field: number, name: string, n?: number): number;
 	flag(flag: number, n?: number): boolean;
@@ -19360,6 +19735,158 @@ declare abstract class JavascriptSyntaxPath {
 	startOf(part: number, n?: number): number;
 	endOf(part: number, n?: number): number;
 	textOf(part: number, n?: number): null | string;
+}
+
+/**
+ * The JavaScript tokenizer (acorn's `tokenize.js` and `tokencontext.js`): the
+ * token state and the methods that read it, which `SyntaxParser` extends.
+ */
+declare abstract class JavascriptTokenizer {
+	options: ResolvedOptionsSyntaxParser;
+	sourceFile: null | string;
+	keywords: RegExp;
+	reservedWords: RegExp;
+	reservedWordsStrict: RegExp;
+	reservedWordsStrictBind: RegExp;
+	input: string;
+	containsEsc: boolean;
+	pos: number;
+	curLine: number;
+	lineStart: number;
+	type: TokenType;
+	value: any;
+	end: number;
+	start: number;
+	endLoc?: Position;
+	startLoc?: Position;
+	lastTokEnd: number;
+	lastTokStart: number;
+	context: TokContextLike[];
+	exprAllowed: boolean;
+	inModule: boolean;
+	strict: boolean;
+
+	/**
+	 * Set by the parse entry points; a parser that only hands out tokens
+	 * keeps its top-level scope and reads its contexts instead.
+	 */
+	parsing: boolean;
+	regexpState: null | RegExpValidationState;
+	inTemplateElement: boolean;
+
+	/**
+	 * Whether a directive prologue starting at `start` opens with `"use strict"`.
+	 * acorn source: https://github.com/acornjs/acorn/blob/8.19.0/acorn/src/parseutil.js
+	 */
+	strictDirective(start: number): boolean;
+	unexpected(pos?: number): never;
+	initialContext(): TokContextLike[];
+
+	/**
+	 * Report a parse error, naming where in the source it was found.
+	 * acorn source: https://github.com/acornjs/acorn/blob/8.18.0/acorn/src/location.js
+	 */
+	raise(pos: number, message: string): never;
+
+	/**
+	 * An error the parse can go on past: `parseProgram` reports it and goes on.
+	 */
+	raiseRecoverable(pos: number, message: string): void;
+	curPosition(): undefined | Position;
+	skipLineComment(startSkip: number): void;
+	curContext(): TokContextLike;
+
+	/**
+	 * Whether a `{` here opens a block rather than an object literal, which the
+	 * token before it decides.
+	 */
+	braceIsBlock(prevType: TokenType): boolean;
+
+	/**
+	 * Whether the enclosing function is a generator. A parse reads its scope: a
+	 * method's `*` pushes no `function` context, which only the tokenizer reads.
+	 * The tokenizer alone enters no function scope, so it reads its contexts.
+	 */
+	inGeneratorContext(): boolean;
+	updateContext(prevType: TokenType): void;
+
+	/**
+	 * A module reads `<!--` as `<`, `!` and `--`, where a script, as webpack
+	 * emits a module into, reads an HTML-style comment.
+	 */
+	readHtmlOpenAsOperators(pos: number): void;
+
+	/**
+	 * Move past the current token.
+	 * acorn source: https://github.com/acornjs/acorn/blob/8.18.0/acorn/src/tokenize.js
+	 */
+	next(ignoreEscapeSequenceInKeyword?: boolean): void;
+	getToken(): Token;
+	nextToken(): void;
+	readToken(code: number): void;
+	fullCharCodeAt(pos: number): number;
+	fullCharCodeAtPos(): number;
+	skipBlockComment(): void;
+	skipSpace(): void;
+	finishToken(type: TokenType, value?: any): void;
+	readTokenDot(): void;
+	readTokenSlash(): void;
+	readTokenMultModuloExp(code: number): void;
+	readTokenPipeAmp(code: number): void;
+	readTokenCaret(): void;
+	readTokenPlusMin(code: number): void;
+	readTokenLtGt(code: number): void;
+	readTokenEqExcl(code: number): void;
+	readTokenQuestion(): void;
+	readTokenNumberSign(): void;
+	getTokenFromCode(code: number): void;
+	finishOp(type: TokenType, size: number): void;
+
+	/**
+	 * Check a regexp literal's flags.
+	 * acorn source: https://github.com/acornjs/acorn/blob/8.18.0/acorn/src/regexp.js
+	 */
+	validateRegExpFlags(state: RegExpValidationState): void;
+
+	/**
+	 * Check a regexp literal's pattern, re-reading it once a group name shows
+	 * that the named-capture goal symbol was the right one.
+	 */
+	validateRegExpPattern(state: RegExpValidationState): void;
+	readRegexp(): void;
+
+	/**
+	 * Read digits in the given radix, or `null` where none were there or the
+	 * count did not match what an escape asked for.
+	 */
+	readInt(
+		radix: number,
+		len?: number,
+		maybeLegacyOctalNumericLiteral?: boolean
+	): null | number;
+	readRadixNumber(radix: number): void;
+	readNumber(startsWithDot: boolean): void;
+	readCodePoint(): number;
+	readString(quote: number): void;
+	tryReadTemplateToken(): void;
+
+	/**
+	 * Report a bad escape, unless it sits in a tagged template, where the raw
+	 * text is still well-formed and only the cooked value is lost.
+	 */
+	invalidStringToken(position: number, message: string): void;
+	readTmplToken(): void;
+	readInvalidTemplateToken(): void;
+	readEscapedChar(inTemplate: boolean): string;
+	readHexChar(len: number): number;
+
+	/**
+	 * Read an identifier's text, recording in `containsEsc` whether any of it
+	 * was written as an escape - which stops it reading as a keyword.
+	 */
+	readWord1(): string;
+	readWord(): void;
+	[Symbol.iterator](): Iterator<Token, Token>;
 }
 declare interface JoinCacheEntry {
 	/**
@@ -19408,8 +19935,8 @@ declare interface JsonGeneratorOptions {
 }
 type JsonModuleBuildInfo = exports.KnownBuildInfo &
 	Record<string, any> &
-	KnownNormalModuleBuildInfo &
-	KnownJsonModuleBuildInfo;
+	exports.KnownNormalModuleBuildInfo &
+	exports.KnownJsonModuleBuildInfo;
 
 /**
  * The JsonModulesPlugin is the entrypoint plugin for the json modules feature.
@@ -19500,8 +20027,8 @@ declare class JsonpChunkLoadingRuntimeModule extends RuntimeModule {
 	static KINDS: Set<
 		| "html"
 		| "runtime"
-		| "normal"
 		| "css"
+		| "normal"
 		| "context"
 		| "remote"
 		| "consume-shared"
@@ -19548,45 +20075,6 @@ declare interface KeptComment {
 	nlb: boolean;
 	file?: string;
 }
-
-/**
- * Defines the build info properties specific to asset modules.
- */
-declare interface KnownAssetModuleBuildInfo {
-	/**
-	 * whether the asset is inlined as a data url
-	 */
-	dataUrl?: boolean;
-	filename?: string;
-	assetInfo?: AssetInfo;
-	fullContentHash?: string;
-
-	/**
-	 * the resource this asset is named after, when
-	 * something re-encoded it. Unlike `matchResource` this is serialized, so a
-	 * rename set while building survives the persistent cache
-	 */
-	assetResource?: string;
-}
-
-/**
- * Defines the build info properties specific to concatenated modules.
- */
-declare interface KnownConcatenatedModuleBuildInfo {
-	fileDependencies?: LazySet<string>;
-	contextDependencies?: LazySet<string>;
-	missingDependencies?: LazySet<string>;
-
-	/**
-	 * collected from the inner modules
-	 */
-	needCreateRequire?: boolean;
-
-	/**
-	 * taken over from the root module
-	 */
-	inlineExports?: boolean;
-}
 declare interface KnownContext {
 	/**
 	 * environments
@@ -19597,59 +20085,6 @@ declare interface KnownContext {
 	 * package id of the importing file in the package map, propagated from a previous result to disambiguate package entries that share a location (`@experimental`, see the `packageMap` option)
 	 */
 	packageId?: string;
-}
-
-/**
- * Defines the build info properties specific to context modules.
- */
-declare interface KnownContextModuleBuildInfo {
-	snapshot?: null | Snapshot;
-}
-
-/**
- * Defines the known create stats options context type used by this module.
- */
-declare interface KnownCreateStatsOptionsContext {
-	forToString?: boolean;
-}
-
-/**
- * Defines the build info properties specific to css modules.
- */
-declare interface KnownCssModuleBuildInfo {
-	cssData?: CssData;
-
-	/**
-	 * charset at-rule
-	 */
-	charset?: string;
-
-	/**
-	 * the source ends inside a comment, string or block
-	 */
-	openAtEnd?: true;
-}
-
-/**
- * Defines the build meta properties specific to css modules.
- */
-declare interface KnownCssModuleBuildMeta {
-	isCssModule?: boolean;
-}
-
-/**
- * Defines the build info properties specific to external modules.
- */
-declare interface KnownExternalModuleBuildInfo {
-	/**
-	 * true when emitting an ESM external (`output.module`)
-	 */
-	javascriptModule?: boolean;
-
-	/**
-	 * true when a node core module is read through `process.getBuiltinModule()`
-	 */
-	builtinGetter?: boolean;
 }
 declare interface KnownHooks {
 	/**
@@ -19682,121 +20117,6 @@ declare interface KnownHooks {
 	 * result hook
 	 */
 	result: AsyncSeriesHook<[ResolveRequest, ResolveContext]>;
-}
-
-/**
- * Defines the build info properties specific to html modules.
- */
-declare interface KnownHtmlModuleBuildInfo {
-	/**
-	 * entries collected from the document, grouped by kind
-	 */
-	htmlEntries?: Record<string, HtmlEntryInfo[]>;
-
-	/**
-	 * `../` per `<base href>` path segment, prepended to the auto-public-path undo path so a relative base doesn't misdirect bundled URLs
-	 */
-	baseUrlPrefix?: string;
-}
-
-/**
- * Defines the build info properties specific to javascript modules.
- */
-declare interface KnownJavascriptModuleBuildInfo {
-	/**
-	 * using in CommonJs
-	 */
-	moduleConcatenationBailout?: string;
-
-	/**
-	 * what rules the module out as a concatenation root, while it may still be an inner module
-	 */
-	moduleConcatenationRootBailout?: string;
-
-	/**
-	 * using in APIPlugin
-	 */
-	needCreateRequire?: boolean;
-
-	/**
-	 * module reassigns `__webpack_public_path__` at runtime, using in APIPlugin
-	 */
-	usingPublicPathOverride?: boolean;
-
-	/**
-	 * names of locally declared functions known to be free of side effects
-	 */
-	pureFunctions?: Set<string>;
-
-	/**
-	 * whether this module was parsed with `optimization.inlineExports` enabled (gates inlining of its exports)
-	 */
-	inlineExports?: boolean;
-}
-
-/**
- * Defines the build meta properties specific to javascript modules.
- */
-declare interface KnownJavascriptModuleBuildMeta {
-	strictHarmonyModule?: boolean;
-	treatAsCommonJs?: boolean;
-}
-
-/**
- * Defines the known javascript parser state type used by this module.
- * The `harmony*` properties forward to their `esm*` namesake.
- */
-declare interface KnownJavascriptParserState {
-	esmNamedExports?: Set<string>;
-	esmStarExports?: ESMStarExportsList;
-	lastESMImportOrder?: number;
-	localModules?: LocalModule[];
-
-	/**
-	 * deprecated, use `esmNamedExports`
-	 */
-	harmonyNamedExports?: Set<string>;
-
-	/**
-	 * deprecated, use `esmStarExports`
-	 */
-	harmonyStarExports?: ESMStarExportsList;
-
-	/**
-	 * deprecated, use `lastESMImportOrder`
-	 */
-	lastHarmonyImportOrder?: number;
-
-	/**
-	 * the guard frames of the branches being walked, innermost last
-	 */
-	guardStack?: GuardFrame[];
-}
-
-/**
- * Defines the build info properties specific to json modules.
- */
-declare interface KnownJsonModuleBuildInfo {
-	jsonData?: JsonData;
-}
-
-/**
- * Defines the build info properties of normal modules (filesystem-backed, loader-processed).
- */
-declare interface KnownNormalModuleBuildInfo {
-	parsed?: boolean;
-	hash?: string;
-	fileDependencies?: LazySet<string>;
-	contextDependencies?: LazySet<string>;
-	missingDependencies?: LazySet<string>;
-	buildDependencies?: LazySet<string>;
-	valueDependencies?: Map<string, ValueCacheVersion>;
-	snapshot?: null | Snapshot;
-
-	/**
-	 * using in HttpUriPlugin
-	 */
-	resourceIntegrity?: string;
 }
 
 /**
@@ -19970,30 +20290,6 @@ declare interface KnownStatsPrinterPrintHookMap {
 		undefined | string | void
 	>;
 }
-
-/**
- * Defines the build meta properties specific to sync wasm modules.
- */
-declare interface KnownSyncWasmModuleBuildMeta {
-	jsIncompatibleExports?: Record<string, string>;
-}
-
-/**
- * Defines the known unsafe cache data type used by this module.
- */
-declare interface KnownUnsafeCacheData {
-	/**
-	 * factory meta
-	 */
-	factoryMeta?: FactoryMeta;
-
-	/**
-	 * resolve options
-	 */
-	resolveOptions?: ResolveOptionsWebpackOptions;
-	parserOptions?: ParserOptions;
-	generatorOptions?: GeneratorOptions;
-}
 declare const LEGACY_ASSERT_ATTRIBUTES: unique symbol;
 
 /**
@@ -20101,6 +20397,31 @@ declare interface LabelLike {
 }
 
 /**
+ * The built-in backend's options as the `transport` hook sees them.
+ */
+declare interface LazyCompilationBackendHookOptions {
+	/**
+	 * the client module the proxy modules load
+	 */
+	client: string;
+
+	/**
+	 * a server instance is shared: the backend serves its own urls on it, hands every other request to the server's request listeners, and neither listens on it nor closes it; needs a `urlBase`
+	 */
+	server?:
+		| ServerOptionsImportHttps
+		| ServerOptionsImportHttp
+		| (() => ServerLazyCompilationBackend)
+		| ServerImportHttp
+		| ServerImportHttps;
+
+	/**
+	 * the url clients reach a shared server at, e.g. `https://localhost:8080`
+	 */
+	urlBase?: string;
+}
+
+/**
  * Options for the default backend.
  */
 declare interface LazyCompilationDefaultBackendOptions {
@@ -20139,9 +20460,14 @@ declare interface LazyCompilationOptions {
 	backend?:
 		| ((
 				compiler: Compiler,
-				callback: (err: null | Error, backendApi?: BackendApi) => void
+				callback: (err: null | Error, backendApi?: BackendApi) => void,
+				transport?: LazyCompilationTransport
 		  ) => void)
-		| ((compiler: Compiler) => Promise<BackendApi>)
+		| ((
+				compiler: Compiler,
+				callback?: (err: null | Error, backendApi?: BackendApi) => void,
+				transport?: LazyCompilationTransport
+		  ) => Promise<BackendApi>)
 		| LazyCompilationDefaultBackendOptions;
 
 	/**
@@ -20159,6 +20485,52 @@ declare interface LazyCompilationOptions {
 	 */
 	test?: string | RegExp | GlobCondition | ((module: Module) => boolean);
 }
+declare class LazyCompilationPlugin {
+	/**
+	 * Creates an instance of LazyCompilationPlugin.
+	 */
+	constructor(__0: OptionsLazyCompilationPlugin);
+	backend: LazyCompilationTransport;
+	entries?: boolean;
+	imports?: boolean;
+	test?: string | RegExp | GlobCondition | ((module: Module) => boolean);
+
+	/**
+	 * Applies the plugin by registering its hooks on the compiler.
+	 */
+	apply(compiler: Compiler): void;
+
+	/**
+	 * Returns the hooks a development server taps to serve the lazy compilation backend from its own server.
+	 */
+	static getCompilerHooks(compiler: Compiler): LazyCompilationPluginHooks;
+}
+declare interface LazyCompilationPluginHooks {
+	/**
+	 * how the browser and the compiler talk, before the backend starts: options such as a development server's own `server` and `urlBase`, which a custom `backend` gets too, or a `backend` that brings its own `client` module, e.g. over a WebSocket
+	 */
+	transport: AsyncSeriesWaterfallHook<
+		[LazyCompilationTransport],
+		LazyCompilationTransport
+	>;
+}
+type LazyCompilationTransport = Omit<
+	LazyCompilationDefaultBackendOptions,
+	"client" | "server"
+> &
+	LazyCompilationBackendHookOptions & {
+		backend?:
+			| ((
+					compiler: Compiler,
+					callback: (err: null | Error, backendApi?: BackendApi) => void,
+					transport?: LazyCompilationTransport
+			  ) => void)
+			| ((
+					compiler: Compiler,
+					callback?: (err: null | Error, backendApi?: BackendApi) => void,
+					transport?: LazyCompilationTransport
+			  ) => Promise<BackendApi>);
+	};
 type LazyFunction<
 	InputValue,
 	OutputValue,
@@ -20386,7 +20758,7 @@ declare interface LazySource {
 	/**
 	 * parses the same text into a new tree, for a reader after the release
 	 */
-	rebuild?: () => ColumnarSyntaxTree;
+	rebuild?: () => SyntaxTree;
 
 	/**
 	 * the source of that tree, once a reader asked for it
@@ -20740,6 +21112,26 @@ declare interface LimitChunkCountPluginOptions {
 }
 
 /**
+ * Where a module linked across chunks lives: the scope it is hoisted into and its position there.
+ */
+declare interface LinkedBinding {
+	/**
+	 * the module whose top-level scope declares the linked module's bindings
+	 */
+	scope: Module;
+
+	/**
+	 * the linked module's position among the modules the scope exposes
+	 */
+	index: number;
+
+	/**
+	 * whether the scope runs the module in an init function each importer calls where its import stands
+	 */
+	init: boolean;
+}
+
+/**
  * A module-level `let` a module library declares in the chunk's scope instead.
  */
 declare interface LiveBinding {
@@ -20794,8 +21186,8 @@ declare class LoadScriptRuntimeModule extends HelperRuntimeModule {
 	static KINDS: Set<
 		| "html"
 		| "runtime"
-		| "normal"
 		| "css"
+		| "normal"
 		| "context"
 		| "remote"
 		| "consume-shared"
@@ -20852,7 +21244,7 @@ declare interface LoaderContextUtils {
  * loader stores whatever it likes, and reads it back without narrowing.
  */
 declare interface LoaderData {
-	[index: string]: any;
+	[index: string]: unknown;
 }
 type LoaderDefinition<
 	OptionsType = {},
@@ -20878,7 +21270,7 @@ declare interface LoaderDefinitionFunction<
 	): string | void | Buffer | Promise<string | Buffer>;
 }
 declare interface LoaderEntry<
-	OptionsType = Record<string, any>,
+	OptionsType = { [index: string]: any },
 	DataType = LoaderData
 > {
 	request: string;
@@ -20900,7 +21292,7 @@ declare interface LoaderEntry<
 }
 declare interface LoaderItem {
 	loader: string;
-	options?: null | string | Record<string, any>;
+	options?: null | string | { [index: string]: any };
 	ident?: null | string;
 	type?: null | string;
 
@@ -21049,7 +21441,7 @@ declare interface LoaderRunnerMutableContext<OptionsType> {
 	 * An array of all the loaders. It is writeable in the pitch phase.
 	 * loaders = [{request: string, path: string, query: string, module: function}]
 	 */
-	loaders: LoaderEntry<Record<string, any>, LoaderData>[];
+	loaders: LoaderEntry<{ [index: string]: any }, LoaderData>[];
 
 	/**
 	 * The resource path.
@@ -21122,7 +21514,7 @@ declare abstract class LocConverter {
 
 	/**
 	 * Sets `line` and `column` to those of a position: a `\n` is the last column
-	 * of its own line. Each `\n` is searched for once, a lookup is a binary search.
+	 * of its own line. The `\n`s are found once, a lookup is a binary search.
 	 */
 	get(pos: number): LocConverter;
 }
@@ -21276,11 +21668,23 @@ declare const MEASURE_END_OPERATION: unique symbol;
 declare const MEASURE_START_OPERATION: unique symbol;
 
 /**
- * Magic comment options by name; each value is whatever the user's comment evaluates to.
+ * Magic comment options by name; each value is what the user's comment evaluates to.
  */
 declare interface MagicCommentOptions {
-	[index: string]: unknown;
+	[index: string]: MagicCommentValue;
 }
+type MagicCommentValue =
+	| undefined
+	| null
+	| string
+	| number
+	| bigint
+	| boolean
+	| symbol
+	| RegExp
+	| JsonObjectFs
+	| JsonValueFs[]
+	| ((...args: never[]) => void);
 
 /**
  * Defines the main render context type used by this module.
@@ -21416,8 +21820,6 @@ declare abstract class MainTemplate {
 		path: TemplatePath,
 		options: PathData
 	) => InterpolatedPathAndAssetInfo;
-	get requireFn(): "__webpack_require__";
-	get outputOptions(): OutputNormalizedWithDefaults;
 }
 
 /**
@@ -21481,7 +21883,7 @@ declare interface ManifestObjectKnown {
 	entrypoints: Record<string, ManifestEntrypoint>;
 }
 declare interface ManifestObjectUnknown {
-	[index: string]: any;
+	[index: string]: unknown;
 }
 declare class ManifestPlugin {
 	/**
@@ -21608,17 +22010,11 @@ type MemCache = {
 		thisArg: This,
 		args: A
 	): V;
-} & Omit<
-	WeakTupleMap<TupleElement[], unknown>,
-	"get" | "set" | "provide" | "cachedProvide"
->;
-type MemCacheKeyValue<K> = K extends { readonly __memCacheValue?: infer V }
-	? V
-	: unknown;
+} & Pick<WeakTupleMap<TupleElement[], never>, "has" | "delete" | "clear">;
 type MemCacheProvided<K, V> =
-	unknown extends MemCacheKeyValue<K> ? V : MemCacheKeyValue<K>;
+	Required<K> extends { readonly __memCacheValue: [infer W] } ? W : V;
 type MemCacheValue<K> =
-	unknown extends MemCacheKeyValue<K> ? any : MemCacheKeyValue<K>;
+	Required<K> extends { readonly __memCacheValue: [infer V] } ? V : unknown;
 
 /**
  * Options object for in-memory caching.
@@ -21672,7 +22068,8 @@ type MergedDefinitionNode =
 	| number
 	| bigint
 	| boolean
-	| Function
+	| CallableFunction
+	| NewableFunction
 	| RegExp
 	| RuntimeValue
 	| {
@@ -21683,7 +22080,8 @@ type MergedDefinitionNode =
 				| number
 				| bigint
 				| boolean
-				| Function
+				| CallableFunction
+				| NewableFunction
 				| RegExp
 				| RuntimeValue
 			>;
@@ -21695,7 +22093,8 @@ type MergedDefinitionNode =
 			| number
 			| bigint
 			| boolean
-			| Function
+			| CallableFunction
+			| NewableFunction
 			| RegExp
 			| RuntimeValue
 	  >[]
@@ -21754,6 +22153,7 @@ declare abstract class MinifierVariable extends Variable {
 	referenceCount: number;
 	written: boolean;
 	writes: number;
+	unreachedWrites: number;
 }
 
 /**
@@ -21804,11 +22204,6 @@ declare interface MinifyOptions {
 	};
 
 	/**
-	 * whether a source map is written, and how
-	 */
-	sourceMap?: boolean | GivenSourceMapOptions;
-
-	/**
 	 * whether the source is a module
 	 */
 	module?: boolean;
@@ -21831,7 +22226,7 @@ declare interface MinifyOptions {
 	/**
 	 * names held across assets, which this writes into
 	 */
-	nameCache?: null | { vars?: any; props?: any };
+	nameCache?: null | { vars?: NameCacheEntry; props?: NameCacheEntry };
 
 	/**
 	 * which class names survive
@@ -22218,8 +22613,8 @@ declare class Module extends DependenciesBlock {
 		K extends
 			| "html"
 			| "runtime"
-			| "normal"
 			| "css"
+			| "normal"
 			| "context"
 			| "remote"
 			| "consume-shared"
@@ -22332,11 +22727,6 @@ declare class Module extends DependenciesBlock {
 		missingDependencies: LazySet<string>,
 		buildDependencies: LazySet<string>
 	): void;
-	get hasEqualsChunks(): void;
-	get isUsed(): void;
-	get errors(): any;
-	get warnings(): any;
-	used: void;
 
 	/**
 	 * Gets source basic types.
@@ -22346,8 +22736,8 @@ declare class Module extends DependenciesBlock {
 	static KINDS: Set<
 		| "html"
 		| "runtime"
-		| "normal"
 		| "css"
+		| "normal"
 		| "context"
 		| "remote"
 		| "consume-shared"
@@ -22398,8 +22788,8 @@ declare class ModuleChunkLoadingRuntimeModule extends RuntimeModule {
 	static KINDS: Set<
 		| "html"
 		| "runtime"
-		| "normal"
 		| "css"
+		| "normal"
 		| "context"
 		| "remote"
 		| "consume-shared"
@@ -22609,7 +22999,7 @@ declare interface ModuleFactoryCacheEntry {
 	/**
 	 * - The inheritance chain
 	 */
-	inheritance: [CssLayer, Supports, Media][];
+	inheritance: [CssLayer, Supports, Media, undefined | string][];
 
 	/**
 	 * - The cached source
@@ -22711,12 +23101,12 @@ declare interface ModuleFederationPluginOptions {
 		| "umd2"
 		| "jsonp"
 		| "system"
+		| "asset"
 		| "amd-async"
 		| "promise"
 		| "module-import"
 		| "script"
 		| "node-commonjs"
-		| "asset"
 		| "asset-url"
 		| "css-import"
 		| "css-url";
@@ -23645,12 +24035,26 @@ declare interface ModuleSettings {
 	/**
 	 * Options for parsing.
 	 */
-	parser?: { [index: string]: any };
+	parser?:
+		| AssetParserOptions
+		| EmptyParserOptions
+		| CssParserOptions
+		| CssModuleParserOptions
+		| JavascriptParserOptions
+		| JsonParserOptions
+		| { [index: string]: any };
 
 	/**
 	 * The options for the module generator.
 	 */
-	generator?: { [index: string]: any };
+	generator?:
+		| AssetGeneratorOptions
+		| EmptyGeneratorOptions
+		| CssGeneratorOptions
+		| CssModuleGeneratorOptions
+		| HtmlGeneratorOptions
+		| JsonGeneratorOptions
+		| { [index: string]: any };
 
 	/**
 	 * Enable/Disable extracting source map.
@@ -23803,9 +24207,7 @@ declare class MultiCompiler {
 	/**
 	 * Validate dependencies.
 	 */
-	validateDependencies(
-		callback: CallbackWebpackFunction_2<MultiStats, void>
-	): boolean;
+	validateDependencies(callback: CallbackWebpack<MultiStats, void>): boolean;
 
 	/**
 	 * Run with dependencies.
@@ -23815,9 +24217,9 @@ declare class MultiCompiler {
 		compilers: Compiler[],
 		fn: (
 			compiler: Compiler,
-			callback: CallbackWebpackFunction_2<MultiStats, void>
+			callback: CallbackWebpack<MultiStats, void>
 		) => void,
-		callback: CallbackWebpackFunction_2<Stats[], void>
+		callback: CallbackWebpack<Stats[], void>
 	): void;
 
 	/**
@@ -23825,13 +24227,13 @@ declare class MultiCompiler {
 	 */
 	watch(
 		watchOptions: WatchOptions | WatchOptions[],
-		handler: CallbackWebpackFunction_2<MultiStats, void>
+		handler: CallbackWebpack<MultiStats, void>
 	): undefined | MultiWatching;
 
 	/**
 	 * Processes the provided multi stat.
 	 */
-	run(callback: CallbackWebpackFunction_2<MultiStats, void>): void;
+	run(callback: CallbackWebpack<MultiStats, void>): void;
 	purgeInputFileSystem(): void;
 
 	/**
@@ -23940,7 +24342,7 @@ declare abstract class MultiWatching {
 
 /**
  * A mutable lexer token. The `next` / `consume` hot path reuses a single
- * instance per `TokenStream` (the lexer writes into it instead of allocating
+ * instance per `Tokenizer` (the lexer writes into it instead of allocating
  * one object per token), which also keeps the parser's `t.type` reads
  * monomorphic. All fields are present from construction so the shape never
  * transitions; type-specific fields (`isId` / `contentStart` / `contentEnd` /
@@ -23983,6 +24385,14 @@ declare interface MutableToken {
 	 * dimension tokens: first unit-ident code point
 	 */
 	unitStart: number;
+}
+
+/**
+ * Names held across minifies, which a minify reads as a map and writes back
+ * as an object.
+ */
+declare interface NameCacheEntry {
+	props?: Record<string, string> | Map<string, string>;
 }
 declare class NamedChunkIdsPlugin {
 	/**
@@ -24224,7 +24634,7 @@ declare interface NodeParts {
 	part: number;
 
 	/**
-	 * every `Part` with text beyond the name and value
+	 * every `Part` `textOf` reads
 	 */
 	text: number;
 
@@ -24244,7 +24654,7 @@ declare interface NodeParts {
 	parts: Record<number, number>;
 
 	/**
-	 * the `Part`s with text, by node type
+	 * the `Part`s `textOf` reads, by node type
 	 */
 	texts: Record<number, number>;
 
@@ -24253,7 +24663,7 @@ declare interface NodeParts {
 	 */
 	items: Record<number, number>;
 }
-type NodePath<TNode, TValue = unknown> = NodePathReads<TNode, TValue> &
+type NodePath<TNode, TValue> = NodePathReads<TNode, TValue> &
 	NodePathFields<TNode>;
 
 /**
@@ -24271,7 +24681,7 @@ declare interface NodePathFields<TNode> {
 	textOf(part: number, n?: TNode): null | string;
 	within(type: number): boolean;
 }
-declare interface NodePathReads<TNode, TValue = unknown> {
+declare interface NodePathReads<TNode, TValue> {
 	/**
 	 * the current node
 	 */
@@ -24296,11 +24706,6 @@ declare interface NodePathReads<TNode, TValue = unknown> {
 	 * end the walk: no visitor fires after the current one returns, and a print still completes
 	 */
 	stop: () => void;
-
-	/**
-	 * the run's state, as `process` was given it
-	 */
-	state: unknown;
 
 	/**
 	 * the node's `NodeType`
@@ -24362,7 +24767,7 @@ type NodePrintOptions = Omit<JavascriptProcessOptions, "compress"> & {
 	leading?: { tables: TokenTables; token: number };
 	inlinesNames?: boolean;
 	names?: null | TreeNames;
-	compress?: null | Partial<any>;
+	compress?: null | Partial<CompressOptions>;
 	mapsFrom?: { offset: number; length: number };
 };
 
@@ -24428,9 +24833,23 @@ declare class NormalModule extends Module {
 	rawRequest: string;
 	binary: boolean;
 	parser?: Parser;
-	parserOptions?: ParserOptions;
+	parserOptions?:
+		| AssetParserOptions
+		| EmptyParserOptions
+		| CssParserOptions
+		| CssModuleParserOptions
+		| JavascriptParserOptions
+		| JsonParserOptions
+		| { [index: string]: any };
 	generator?: Generator;
-	generatorOptions?: GeneratorOptions;
+	generatorOptions?:
+		| AssetGeneratorOptions
+		| EmptyGeneratorOptions
+		| CssGeneratorOptions
+		| CssModuleGeneratorOptions
+		| HtmlGeneratorOptions
+		| JsonGeneratorOptions
+		| { [index: string]: any };
 	resource: string;
 	resourceResolveData?: ResourceSchemeData & Partial<ResolveRequest>;
 	matchResource?: string;
@@ -24527,14 +24946,14 @@ declare class NormalModule extends Module {
 				[
 					string | Buffer,
 					undefined | string | RawSourceMap,
-					undefined | PreparsedAst
+					undefined | AdditionalData
 				],
 				NormalModule
 			],
 			[
 				string | Buffer,
 				undefined | string | RawSourceMap,
-				undefined | PreparsedAst
+				undefined | AdditionalData
 			]
 		>;
 		/**
@@ -24548,8 +24967,8 @@ declare class NormalModule extends Module {
 	static KINDS: Set<
 		| "html"
 		| "runtime"
-		| "normal"
 		| "css"
+		| "normal"
 		| "context"
 		| "remote"
 		| "consume-shared"
@@ -24565,7 +24984,7 @@ declare class NormalModule extends Module {
 }
 type NormalModuleBuildInfo = exports.KnownBuildInfo &
 	Record<string, any> &
-	KnownNormalModuleBuildInfo;
+	exports.KnownNormalModuleBuildInfo;
 declare interface NormalModuleCreateData<T extends string = string> {
 	/**
 	 * an optional layer in which the module is
@@ -24620,86 +25039,22 @@ declare interface NormalModuleCreateData<T extends string = string> {
 	/**
 	 * the parser used
 	 */
-	parser: (Record<"javascript/auto", JavascriptParser> &
-		Record<"javascript/dynamic", JavascriptParser> &
-		Record<"javascript/esm", JavascriptParser> &
-		Record<"json", JsonParser> &
-		Record<"asset", AssetParser> &
-		Record<"asset/inline", AssetParser> &
-		Record<"asset/resource", AssetParser> &
-		Record<"asset/source", AssetSourceParser> &
-		Record<"asset/bytes", AssetBytesParser> &
-		Record<"webassembly/async", AsyncWebAssemblyParser> &
-		Record<"webassembly/sync", WebAssemblyParser> &
-		Record<"css", CssParser> &
-		Record<"css/auto", CssParser> &
-		Record<"css/module", CssParser> &
-		Record<"css/global", CssParser> &
-		Record<"html", HtmlParser> &
-		Record<string, Parser>)[T];
+	parser: ParserAndGeneratorOf<T>[0];
 
 	/**
 	 * the options of the parser used
 	 */
-	parserOptions?: (Record<"javascript/auto", JavascriptParserOptions> &
-		Record<"javascript/dynamic", JavascriptParserOptions> &
-		Record<"javascript/esm", JavascriptParserOptions> &
-		Record<"json", JsonParserOptions> &
-		Record<"asset", AssetParserOptions> &
-		Record<"asset/inline", EmptyParserOptions> &
-		Record<"asset/resource", EmptyParserOptions> &
-		Record<"asset/source", EmptyParserOptions> &
-		Record<"asset/bytes", EmptyParserOptions> &
-		Record<"webassembly/async", EmptyParserOptions> &
-		Record<"webassembly/sync", EmptyParserOptions> &
-		Record<"css", CssParserOptions> &
-		Record<"css/auto", CssModuleParserOptions> &
-		Record<"css/module", CssModuleParserOptions> &
-		Record<"css/global", CssModuleParserOptions> &
-		Record<"html", EmptyParserOptions> &
-		Record<string, ParserOptions>)[T];
+	parserOptions?: ParserAndGeneratorOf<T>[1];
 
 	/**
 	 * the generator used
 	 */
-	generator: (Record<"javascript/auto", JavascriptGenerator> &
-		Record<"javascript/dynamic", JavascriptGenerator> &
-		Record<"javascript/esm", JavascriptGenerator> &
-		Record<"json", JsonGenerator> &
-		Record<"asset", AssetGenerator> &
-		Record<"asset/inline", AssetGenerator> &
-		Record<"asset/resource", AssetGenerator> &
-		Record<"asset/source", AssetSourceGenerator> &
-		Record<"asset/bytes", AssetBytesGenerator> &
-		Record<"webassembly/async", Generator> &
-		Record<"webassembly/sync", Generator> &
-		Record<"css", CssGenerator> &
-		Record<"css/auto", CssGenerator> &
-		Record<"css/module", CssGenerator> &
-		Record<"css/global", CssGenerator> &
-		Record<"html", HtmlGenerator> &
-		Record<string, Generator>)[T];
+	generator: ParserAndGeneratorOf<T>[2];
 
 	/**
 	 * the options of the generator used
 	 */
-	generatorOptions?: (Record<"javascript/auto", EmptyGeneratorOptions> &
-		Record<"javascript/dynamic", EmptyGeneratorOptions> &
-		Record<"javascript/esm", EmptyGeneratorOptions> &
-		Record<"json", JsonGeneratorOptions> &
-		Record<"asset", AssetGeneratorOptions> &
-		Record<"asset/inline", AssetGeneratorOptions> &
-		Record<"asset/resource", AssetGeneratorOptions> &
-		Record<"asset/source", EmptyGeneratorOptions> &
-		Record<"asset/bytes", EmptyGeneratorOptions> &
-		Record<"webassembly/async", EmptyGeneratorOptions> &
-		Record<"webassembly/sync", EmptyGeneratorOptions> &
-		Record<"css", CssGeneratorOptions> &
-		Record<"css/auto", CssModuleGeneratorOptions> &
-		Record<"css/module", CssModuleGeneratorOptions> &
-		Record<"css/global", CssModuleGeneratorOptions> &
-		Record<"html", HtmlGeneratorOptions> &
-		Record<string, GeneratorOptions>)[T];
+	generatorOptions?: ParserAndGeneratorOf<T>[3];
 
 	/**
 	 * options used for resolving requests from this module
@@ -24737,232 +25092,10 @@ declare abstract class NormalModuleFactory extends ModuleFactory {
 		 * @since 5.110.0
 		 */
 		prepareModuleType: HookMap<AsyncSeriesHook<[]>>;
-		createParser: TypedHookMap<
-			Record<
-				"javascript/auto",
-				SyncBailHook<[JavascriptParserOptions], JavascriptParser>
-			> &
-				Record<
-					"javascript/dynamic",
-					SyncBailHook<[JavascriptParserOptions], JavascriptParser>
-				> &
-				Record<
-					"javascript/esm",
-					SyncBailHook<[JavascriptParserOptions], JavascriptParser>
-				> &
-				Record<"json", SyncBailHook<[JsonParserOptions], JsonParser>> &
-				Record<"asset", SyncBailHook<[AssetParserOptions], AssetParser>> &
-				Record<
-					"asset/inline",
-					SyncBailHook<[EmptyParserOptions], AssetParser>
-				> &
-				Record<
-					"asset/resource",
-					SyncBailHook<[EmptyParserOptions], AssetParser>
-				> &
-				Record<
-					"asset/source",
-					SyncBailHook<[EmptyParserOptions], AssetSourceParser>
-				> &
-				Record<
-					"asset/bytes",
-					SyncBailHook<[EmptyParserOptions], AssetBytesParser>
-				> &
-				Record<
-					"webassembly/async",
-					SyncBailHook<[EmptyParserOptions], AsyncWebAssemblyParser>
-				> &
-				Record<
-					"webassembly/sync",
-					SyncBailHook<[EmptyParserOptions], WebAssemblyParser>
-				> &
-				Record<"css", SyncBailHook<[CssParserOptions], CssParser>> &
-				Record<"css/auto", SyncBailHook<[CssModuleParserOptions], CssParser>> &
-				Record<
-					"css/module",
-					SyncBailHook<[CssModuleParserOptions], CssParser>
-				> &
-				Record<
-					"css/global",
-					SyncBailHook<[CssModuleParserOptions], CssParser>
-				> &
-				Record<"html", SyncBailHook<[EmptyParserOptions], HtmlParser>> &
-				Record<string, SyncBailHook<[ParserOptions], Parser>>
-		>;
-		parser: TypedHookMap<
-			Record<
-				"javascript/auto",
-				SyncBailHook<[JavascriptParser, JavascriptParserOptions], void>
-			> &
-				Record<
-					"javascript/dynamic",
-					SyncBailHook<[JavascriptParser, JavascriptParserOptions], void>
-				> &
-				Record<
-					"javascript/esm",
-					SyncBailHook<[JavascriptParser, JavascriptParserOptions], void>
-				> &
-				Record<"json", SyncBailHook<[JsonParser, JsonParserOptions], void>> &
-				Record<"asset", SyncBailHook<[AssetParser, AssetParserOptions], void>> &
-				Record<
-					"asset/inline",
-					SyncBailHook<[AssetParser, EmptyParserOptions], void>
-				> &
-				Record<
-					"asset/resource",
-					SyncBailHook<[AssetParser, EmptyParserOptions], void>
-				> &
-				Record<
-					"asset/source",
-					SyncBailHook<[AssetSourceParser, EmptyParserOptions], void>
-				> &
-				Record<
-					"asset/bytes",
-					SyncBailHook<[AssetBytesParser, EmptyParserOptions], void>
-				> &
-				Record<
-					"webassembly/async",
-					SyncBailHook<[AsyncWebAssemblyParser, EmptyParserOptions], void>
-				> &
-				Record<
-					"webassembly/sync",
-					SyncBailHook<[WebAssemblyParser, EmptyParserOptions], void>
-				> &
-				Record<"css", SyncBailHook<[CssParser, CssParserOptions], void>> &
-				Record<
-					"css/auto",
-					SyncBailHook<[CssParser, CssModuleParserOptions], void>
-				> &
-				Record<
-					"css/module",
-					SyncBailHook<[CssParser, CssModuleParserOptions], void>
-				> &
-				Record<
-					"css/global",
-					SyncBailHook<[CssParser, CssModuleParserOptions], void>
-				> &
-				Record<"html", SyncBailHook<[HtmlParser, EmptyParserOptions], void>> &
-				Record<string, SyncBailHook<[Parser, ParserOptions], void>>
-		>;
-		createGenerator: TypedHookMap<
-			Record<
-				"javascript/auto",
-				SyncBailHook<[EmptyGeneratorOptions], JavascriptGenerator>
-			> &
-				Record<
-					"javascript/dynamic",
-					SyncBailHook<[EmptyGeneratorOptions], JavascriptGenerator>
-				> &
-				Record<
-					"javascript/esm",
-					SyncBailHook<[EmptyGeneratorOptions], JavascriptGenerator>
-				> &
-				Record<"json", SyncBailHook<[JsonGeneratorOptions], JsonGenerator>> &
-				Record<"asset", SyncBailHook<[AssetGeneratorOptions], AssetGenerator>> &
-				Record<
-					"asset/inline",
-					SyncBailHook<[AssetGeneratorOptions], AssetGenerator>
-				> &
-				Record<
-					"asset/resource",
-					SyncBailHook<[AssetGeneratorOptions], AssetGenerator>
-				> &
-				Record<
-					"asset/source",
-					SyncBailHook<[EmptyGeneratorOptions], AssetSourceGenerator>
-				> &
-				Record<
-					"asset/bytes",
-					SyncBailHook<[EmptyGeneratorOptions], AssetBytesGenerator>
-				> &
-				Record<
-					"webassembly/async",
-					SyncBailHook<[EmptyGeneratorOptions], Generator>
-				> &
-				Record<
-					"webassembly/sync",
-					SyncBailHook<[EmptyGeneratorOptions], Generator>
-				> &
-				Record<"css", SyncBailHook<[CssGeneratorOptions], CssGenerator>> &
-				Record<
-					"css/auto",
-					SyncBailHook<[CssModuleGeneratorOptions], CssGenerator>
-				> &
-				Record<
-					"css/module",
-					SyncBailHook<[CssModuleGeneratorOptions], CssGenerator>
-				> &
-				Record<
-					"css/global",
-					SyncBailHook<[CssModuleGeneratorOptions], CssGenerator>
-				> &
-				Record<"html", SyncBailHook<[HtmlGeneratorOptions], HtmlGenerator>> &
-				Record<string, SyncBailHook<[GeneratorOptions], Generator>>
-		>;
-		generator: TypedHookMap<
-			Record<
-				"javascript/auto",
-				SyncBailHook<[JavascriptGenerator, EmptyGeneratorOptions], void>
-			> &
-				Record<
-					"javascript/dynamic",
-					SyncBailHook<[JavascriptGenerator, EmptyGeneratorOptions], void>
-				> &
-				Record<
-					"javascript/esm",
-					SyncBailHook<[JavascriptGenerator, EmptyGeneratorOptions], void>
-				> &
-				Record<
-					"json",
-					SyncBailHook<[JsonGenerator, JsonGeneratorOptions], void>
-				> &
-				Record<
-					"asset",
-					SyncBailHook<[AssetGenerator, AssetGeneratorOptions], void>
-				> &
-				Record<
-					"asset/inline",
-					SyncBailHook<[AssetGenerator, AssetGeneratorOptions], void>
-				> &
-				Record<
-					"asset/resource",
-					SyncBailHook<[AssetGenerator, AssetGeneratorOptions], void>
-				> &
-				Record<
-					"asset/source",
-					SyncBailHook<[AssetSourceGenerator, EmptyGeneratorOptions], void>
-				> &
-				Record<
-					"asset/bytes",
-					SyncBailHook<[AssetBytesGenerator, EmptyGeneratorOptions], void>
-				> &
-				Record<
-					"webassembly/async",
-					SyncBailHook<[Generator, EmptyGeneratorOptions], void>
-				> &
-				Record<
-					"webassembly/sync",
-					SyncBailHook<[Generator, EmptyGeneratorOptions], void>
-				> &
-				Record<"css", SyncBailHook<[CssGenerator, CssGeneratorOptions], void>> &
-				Record<
-					"css/auto",
-					SyncBailHook<[CssGenerator, CssModuleGeneratorOptions], void>
-				> &
-				Record<
-					"css/module",
-					SyncBailHook<[CssGenerator, CssModuleGeneratorOptions], void>
-				> &
-				Record<
-					"css/global",
-					SyncBailHook<[CssGenerator, CssModuleGeneratorOptions], void>
-				> &
-				Record<
-					"html",
-					SyncBailHook<[HtmlGenerator, HtmlGeneratorOptions], void>
-				> &
-				Record<string, SyncBailHook<[Generator, GeneratorOptions], void>>
-		>;
+		createParser: CreateParserHookMap;
+		parser: ParserHookMap;
+		createGenerator: CreateGeneratorHookMap;
+		generator: GeneratorHookMap;
 		/**
 		 * @since 5.81.0
 		 */
@@ -24974,8 +25107,8 @@ declare abstract class NormalModuleFactory extends ModuleFactory {
 	ruleSet: RuleSet;
 	context: string;
 	fs: InputFileSystem;
-	parserCache: Map<string, WeakMap<ParserOptions, Parser>>;
-	generatorCache: Map<string, WeakMap<GeneratorOptions, Generator>>;
+	parserCache: Map<string, WeakMap<RuleSetParserOptions, Parser>>;
+	generatorCache: Map<string, WeakMap<RuleSetGeneratorOptions, Generator>>;
 	cleanupForCache(): void;
 
 	/**
@@ -25003,7 +25136,7 @@ declare abstract class NormalModuleFactory extends ModuleFactory {
 		array: LoaderItem[],
 		resolver: ResolverWithOptions,
 		resolveContext: ResolveContext,
-		callback: CallbackWebpackFunction_1<LoaderItem[]>
+		callback: CallbackWebpack<LoaderItem[]>
 	): void;
 
 	/**
@@ -25011,96 +25144,32 @@ declare abstract class NormalModuleFactory extends ModuleFactory {
 	 */
 	getParser<T extends string>(
 		type: T,
-		parserOptions?: ParserOptions
-	): (Record<"javascript/auto", JavascriptParser> &
-		Record<"javascript/dynamic", JavascriptParser> &
-		Record<"javascript/esm", JavascriptParser> &
-		Record<"json", JsonParser> &
-		Record<"asset", AssetParser> &
-		Record<"asset/inline", AssetParser> &
-		Record<"asset/resource", AssetParser> &
-		Record<"asset/source", AssetSourceParser> &
-		Record<"asset/bytes", AssetBytesParser> &
-		Record<"webassembly/async", AsyncWebAssemblyParser> &
-		Record<"webassembly/sync", WebAssemblyParser> &
-		Record<"css", CssParser> &
-		Record<"css/auto", CssParser> &
-		Record<"css/module", CssParser> &
-		Record<"css/global", CssParser> &
-		Record<"html", HtmlParser> &
-		Record<string, Parser>)[T];
+		parserOptions?: ParserAndGeneratorOf<T>[1]
+	): ParserAndGeneratorOf<T>[0];
 
 	/**
 	 * Creates a parser from the provided type.
 	 */
 	createParser<T extends string>(
 		type: T,
-		parserOptions?: ParserOptions
-	): (Record<"javascript/auto", JavascriptParser> &
-		Record<"javascript/dynamic", JavascriptParser> &
-		Record<"javascript/esm", JavascriptParser> &
-		Record<"json", JsonParser> &
-		Record<"asset", AssetParser> &
-		Record<"asset/inline", AssetParser> &
-		Record<"asset/resource", AssetParser> &
-		Record<"asset/source", AssetSourceParser> &
-		Record<"asset/bytes", AssetBytesParser> &
-		Record<"webassembly/async", AsyncWebAssemblyParser> &
-		Record<"webassembly/sync", WebAssemblyParser> &
-		Record<"css", CssParser> &
-		Record<"css/auto", CssParser> &
-		Record<"css/module", CssParser> &
-		Record<"css/global", CssParser> &
-		Record<"html", HtmlParser> &
-		Record<string, Parser>)[T];
+		parserOptions?: ParserAndGeneratorOf<T>[1]
+	): ParserAndGeneratorOf<T>[0];
 
 	/**
 	 * Returns generator.
 	 */
 	getGenerator<T extends string>(
 		type: T,
-		generatorOptions?: GeneratorOptions
-	): (Record<"javascript/auto", JavascriptGenerator> &
-		Record<"javascript/dynamic", JavascriptGenerator> &
-		Record<"javascript/esm", JavascriptGenerator> &
-		Record<"json", JsonGenerator> &
-		Record<"asset", AssetGenerator> &
-		Record<"asset/inline", AssetGenerator> &
-		Record<"asset/resource", AssetGenerator> &
-		Record<"asset/source", AssetSourceGenerator> &
-		Record<"asset/bytes", AssetBytesGenerator> &
-		Record<"webassembly/async", Generator> &
-		Record<"webassembly/sync", Generator> &
-		Record<"css", CssGenerator> &
-		Record<"css/auto", CssGenerator> &
-		Record<"css/module", CssGenerator> &
-		Record<"css/global", CssGenerator> &
-		Record<"html", HtmlGenerator> &
-		Record<string, Generator>)[T];
+		generatorOptions?: ParserAndGeneratorOf<T>[3]
+	): ParserAndGeneratorOf<T>[2];
 
 	/**
 	 * Creates a generator.
 	 */
 	createGenerator<T extends string>(
 		type: T,
-		generatorOptions?: GeneratorOptions
-	): (Record<"javascript/auto", JavascriptGenerator> &
-		Record<"javascript/dynamic", JavascriptGenerator> &
-		Record<"javascript/esm", JavascriptGenerator> &
-		Record<"json", JsonGenerator> &
-		Record<"asset", AssetGenerator> &
-		Record<"asset/inline", AssetGenerator> &
-		Record<"asset/resource", AssetGenerator> &
-		Record<"asset/source", AssetSourceGenerator> &
-		Record<"asset/bytes", AssetBytesGenerator> &
-		Record<"webassembly/async", Generator> &
-		Record<"webassembly/sync", Generator> &
-		Record<"css", CssGenerator> &
-		Record<"css/auto", CssGenerator> &
-		Record<"css/module", CssGenerator> &
-		Record<"css/global", CssGenerator> &
-		Record<"html", HtmlGenerator> &
-		Record<string, Generator>)[T];
+		generatorOptions?: ParserAndGeneratorOf<T>[3]
+	): ParserAndGeneratorOf<T>[2];
 
 	/**
 	 * Returns the resolver.
@@ -25396,7 +25465,7 @@ declare interface ObjectSerializer<T extends object = object> {
 		context: ObjectDeserializerContextObjectMiddlewareObject_3<
 			ReadonlyArray<ComplexSerializableType>
 		>
-	): object;
+	): T;
 }
 
 /**
@@ -25793,7 +25862,7 @@ declare interface OptimizationMinimizeCss {
 	customSelectors?: boolean;
 
 	/**
-	 * Drop a declaration a later one in the same block overrides even where no target is selected, assuming the engines shipping today: wherever Chromium, Gecko and WebKit each read the later value. Off by default. With a `browserslist` target this is already done wherever every browser it names is known to read the later value, so the option only widens the case where no target is selected and there are no engines to name — which is what csso and cssnano do unconditionally. What it gives up is the fallback pair: `color:#c65d06;color:lab(50% 100 -100)` loses the hex, so an engine that cannot read `lab()` is left with nothing. A selection naming a browser the compat tables do not cover is still answered for the whole of it rather than by this option, since naming a browser states a target the option does not override.
+	 * Drop a declaration a later one in the same block overrides even where no target is selected, assuming the engines shipping today: wherever Chromium, Gecko and WebKit each read the later value. Off by default. With a `browserslist` target this is already done wherever every browser it names is known to read the later value, so the option only widens the case where no target is selected and there are no engines to name — which is what csso and cssnano do unconditionally. What it gives up is the fallback pair: `color:#c65d06;color:lab(50% 100 -100)` loses the hex, so an engine that cannot read `lab()` is left with nothing. A `margin` or `padding` written in CSS 2.1 lengths also drops an earlier declaration of a longhand it sets: `margin-top:1px;margin:0` becomes `margin:0`. A selection naming a browser the compat tables do not cover is still answered for the whole of it rather than by this option, since naming a browser states a target the option does not override.
 	 * @since 5.112.0
 	 */
 	dropOverriddenDeclarations?: boolean;
@@ -25821,7 +25890,7 @@ declare interface OptimizationMinimizeCss {
 	lowerUnsupported?: boolean;
 
 	/**
-	 * Give a rule the selectors of a later one printing the same block, and an at-rule the block of a later one stating the same condition, past the rules standing between them. Off by default because it reorders the cascade, so it holds only where nothing between the two declares a property the block being moved does for an element its selectors can match (a rule whose selectors all name other element types, `h3` between two rules for `h1` and `h2`, never can) — a condition between counts for what its own rules declare, while `@layer` and anything else whose declarations cannot be read stands in the way whatever it says. A block repeated at a distance already compresses on its own, so a selector join is taken only where the copy of the block it drops is worth more than twice the selector it writes instead; an at-rule join writes no selector and drops the repeated prelude outright. A named `@layer` is not joined this way — its place in the cascade is where its name is first written, not what its prelude states. `mergeRules` is the safe half of this, joining only what nothing stands between.
+	 * Give a rule the selectors of a later one printing the same block, a rule the declarations of a later one under the same selectors, and an at-rule the block of a later one stating the same condition, past the rules standing between them. Off by default because it reorders the cascade, so it holds only where nothing between the two declares a property the block being moved does for an element its selectors can match (a rule whose selectors all name other element types, `h3` between two rules for `h1` and `h2`, never can) — a condition between counts for what its own rules declare, while `@layer` and anything else whose declarations cannot be read stands in the way whatever it says. A block repeated at a distance already compresses on its own, so a selector join is taken only where the copy of the block it drops is worth more than twice the selector it writes instead; an at-rule join writes no selector and drops the repeated prelude outright. A named `@layer` is not joined this way — its place in the cascade is where its name is first written, not what its prelude states. `mergeRules` is the safe half of this, joining only what nothing stands between; writing a later rule's declarations into an earlier one also needs it on.
 	 * @since 5.111.0
 	 */
 	mergeDistantRules?: boolean;
@@ -25851,6 +25920,12 @@ declare interface OptimizationMinimizeCss {
 	pseudoClasses?: { [index: string]: string };
 
 	/**
+	 * Write the positive `z-index` levels the stylesheet uses as `1`, `2`, `3`, … in the order they stack: `z-index:1000` and `z-index:2000` become `z-index:1` and `z-index:2`. Off by default, because it only keeps the order of the levels this stylesheet writes: a level set anywhere else — another stylesheet, an inline `style`, a script — now stacks against different numbers. Nothing is rebased when any `z-index` is other than an integer or a keyword (a `var()`, a `calc()`), or when a keyframe or a transition (of `all`, of `z-index`, or of a property it does not name) may animate one, since a level between two rebased ones then passes others the rebase moved, a zero or negative level keeps its value, and a `@supports` test keeps the number it asks about.
+	 * @since 5.114.0
+	 */
+	rebaseZIndex?: boolean;
+
+	/**
 	 * Compute a call into the shorter call naming the same value: `calc()` and every math function over constants, a transform naming one axis or an identity, a gradient's default direction and its implied stops, an easing function that has a keyword, and a filter function given the amount an omitted argument already means. On by default.
 	 * @since 5.110.0
 	 */
@@ -25861,6 +25936,12 @@ declare interface OptimizationMinimizeCss {
 	 * @since 5.110.0
 	 */
 	removeDeadRules?: boolean;
+
+	/**
+	 * Give each `@keyframes` the stylesheet defines a shorter name, and write that name wherever an `animation` or `animation-name` value names it: `@keyframes fadeIn` with `animation:fadeIn 1s` becomes `@keyframes a` with `animation:a 1s`. Off by default, because a name read anywhere else — another stylesheet, an inline `style`, a script setting `animationName` or listening for `animationend` by name — no longer names anything. A name a custom property or a substituted value (`var()`, `env()`, `attr()`) spells is kept, as is one quoted or matching an `animation` keyword, and a new name never takes one the stylesheet already uses.
+	 * @since 5.114.0
+	 */
+	renameKeyframes?: boolean;
 
 	/**
 	 * Print a style rule's declarations in one order by property family, the properties no family names first where they were written, so blocks setting the same things read alike and compress smaller. Only declarations whose order nothing can see move: two spellings of one property, a shorthand and what it sets, two shorthands sharing a longhand, and a flow-relative side and a physical one keep theirs, and a block holding a property no dataset names or a nested rule is printed as written. On by default.
@@ -26054,14 +26135,6 @@ declare interface OptimizationMinimizeHtml {
 }
 
 /**
- * Options handed as-is to the JavaScript minimizer (terser-compatible). Defaults to `{ compress: { passes: 2 } }`.
- * @since 5.110.0
- */
-declare interface OptimizationMinimizeJavascript {
-	[index: string]: any;
-}
-
-/**
  * Enable minimizing the output, configured per asset type. An absent type is minimized with the defaults; `false` disables minimizing it.
  * @since 5.110.0
  */
@@ -26079,7 +26152,7 @@ declare interface OptimizationMinimizeOptions {
 	/**
 	 * Minimize JavaScript assets: `false` disables it, an object is handed as-is to the JavaScript minimizer.
 	 */
-	javascript?: false | OptimizationMinimizeJavascript;
+	javascript?: false | MinifyOptions;
 
 	/**
 	 * Minimize JSON assets by re-serializing them without whitespace (defaults to `true` with `experiments.futureDefaults`, otherwise `false`).
@@ -26102,16 +26175,52 @@ declare interface OptimizationMinimizeOptions {
  */
 declare interface OptimizationMinimizeXml {
 	/**
+	 * With `convertTransforms`, round the angle each SVG transform turns by to this many decimal places, a whole number from 0 to 15, as svgo's `degPrecision` does, and recompose what remains within `precision`. Off by default because the drawing turns by what the rounding drops.
+	 * @since 5.113.0
+	 */
+	anglePrecision?: number;
+
+	/**
+	 * Bake each SVG path's `transform` into its path data, rounded to `precision` decimals (3 when unset), scaling a stroke the transform scales. Off by default because rounding moves points; skip paths with IDs, styles, markers, clip paths, masks, filters or `url()` paints, arcs under a skew, and documents with stylesheets, scripts or animations.
+	 * @since 5.113.0
+	 */
+	applyTransforms?: boolean;
+
+	/**
+	 * Remove SVG IDs nothing in the document references and rename the rest to the shortest names, rewriting `href`, `url()` and ID-list references. Off by default because a reference from outside the document, such as a sprite's `file.svg#icon` or a page's `getElementById`, stops resolving; skip stylesheets, scripts, animations, duplicate IDs, `xml:id` and DTDs.
+	 * @since 5.113.0
+	 */
+	cleanupIds?: boolean;
+
+	/**
 	 * Collapse SVG groups, hoist identical context-free inherited attributes or move them to sole graphics children, inline validated presentation declarations and remove empty text, unnamed definitions and exact redundant attributes. Off by default because consumers can observe structure and attribute presence; preserve IDs and skip stylesheets, scripts, animations and DTDs.
 	 * @since 5.113.0
 	 */
 	cleanupStructure?: boolean;
 
 	/**
-	 * Remove whitespace-only text in known SVG containers, preserving text content, foreign content and `xml:space`. Off by default because scripts can observe whitespace nodes.
+	 * Trim every SVG attribute value and collapse each run of whitespace in it to one space, as svgo's `cleanupAttrs` does, `xmlns` included. Off by default because a value whose spaces mean something, such as a `data-` attribute or a namespace name, changes.
+	 * @since 5.113.0
+	 */
+	collapseAttributeWhitespace?: boolean;
+
+	/**
+	 * Remove whitespace-only text in known SVG containers, under `xml:space` too since that lays out text alone, preserving text content and foreign content, and kept where a stylesheet reads `:empty` or is unread. On by default, since that text renders nothing; `false` keeps it for scripts, and for the stylesheets of a page that inlines the SVG, which read whitespace nodes.
 	 * @since 5.113.0
 	 */
 	collapseWhitespace?: boolean;
+
+	/**
+	 * Which comments survive. `"some"`, the default, keeps an XML legal notice: a comment opening with `!` or annotated `@license` or `@preserve`; `true` (or `"all"`) keeps every comment and `false` keeps none; a string is read as a regular expression source, and it, a `RegExp` or a `(comment) => boolean` predicate is asked about each comment's own text and keeps the ones it accepts, standing in for the default rule rather than beside it. A `<?…?>` processing instruction is no comment and stays whatever this says. A predicate is handed to the minimizer's worker pool as source, so it must not close over anything.
+	 * @since 5.113.0
+	 */
+	comments?: string | boolean | RegExp | ((comment: string) => boolean);
+
+	/**
+	 * With `shortenPathData`, write SVG path cubic curves that stay within `precision` decimals (3 when unset) of one circle as arcs of it, joining neighbors on the same circle, other cubics as quadratics within that error, and nearly flat circular arcs as lines. `"loose"` fits as svgo's `makeArcs` does instead: at a curve's quarter points, against its unrounded ends, writing the rounded radius unchecked, so arcs can stray past the precision. Off by default because the arc is a true circle, not the curve; skip documents with markers, stylesheets, scripts or animations.
+	 * @since 5.113.0
+	 */
+	convertCurvesToArcs?: boolean | "loose";
 
 	/**
 	 * Convert leaf SVG lines, polylines and polygons to shorter paths with identical coordinates and vertices, and equal-radius ellipses to circles. Off by default because consumers can observe element types; skip documents with stylesheets, scripts, animations or DTDs.
@@ -26120,10 +26229,70 @@ declare interface OptimizationMinimizeXml {
 	convertShapes?: boolean;
 
 	/**
+	 * With `shortenNumbers`, recompose each SVG transform list as the shortest list whose matrix matches it within `precision` decimals (3 when unset), such as a `matrix()` becoming `rotate(-45 261.757 -252.243)`. Off by default because the result is rounded, not exact.
+	 * @since 5.113.0
+	 */
+	convertTransforms?: boolean;
+
+	/**
+	 * With `inlineStyles`, inline rules whose selectors use these pseudo-classes, such as `:hover`, as if they always held, as svgo's `usePseudos` does. Off by default because a style meant for a state then always applies.
+	 * @since 5.113.0
+	 */
+	inlineStylePseudoClasses?: string[];
+
+	/**
+	 * Move the rules of SVG stylesheets into the style attributes of the elements they match, in cascade order before each element's own, then drop the stylesheets and the classes they named, where every selector uses types, classes, IDs, attributes, tree-structural pseudo-classes or `:not()` and the result is no larger. Off by default because scripts and external CSS can observe classes and stylesheets.
+	 * @since 5.113.0
+	 */
+	inlineStyles?: boolean;
+
+	/**
+	 * Merge adjacent SVG paths of any shape with the same attributes whose bounds, stroke included, do not overlap, outside IDs, styles, markers, dashes, clips, masks, filters and `url()` paint. Off by default because anti-aliasing can blend a pixel both paths reach differently once merged.
+	 * @since 5.113.0
+	 */
+	mergeDisjointPaths?: boolean;
+
+	/**
 	 * Merge adjacent disjoint axis-aligned SVG lines with explicit opaque crisp-edge strokes, no fill, dashes or markers. Skip compositing, transformed or ID-bearing ancestors; identical paint remains eligible during color cleanup. Off by default because consumers can observe element boundaries; skip stylesheets, scripts, animations and DTDs.
 	 * @since 5.113.0
 	 */
 	mergePaths?: boolean;
+
+	/**
+	 * Round SVG geometry, path data, transforms and presentation numbers to this many decimal places, a whole number from 0 to 15, wherever `shortenNumbers` and `shortenPathData` shorten them. Path points round where they land, so error never accumulates, and curves and arcs that draw straight lines become lines. Off by default because rounding moves geometry; svgo rounds to 3.
+	 * @since 5.113.0
+	 */
+	precision?: number;
+
+	/**
+	 * Remove attributes matching `element:attribute:value` patterns, each part a case-insensitive regular expression matched whole, `*` matching anything; a missing element or value part matches any. Off by default because only the author knows which attributes the image can lose.
+	 * @since 5.113.0
+	 */
+	removeAttributes?: string[];
+
+	/**
+	 * Write an SVG element's `xml:lang` as `lang` in place of a `lang` it overrides; `"unsafe"` drops `xml:lang` instead, as svgo's `removeUnsafe` does, losing the language it names. Off by default because SVG 1.1 readers know only `xml:lang`.
+	 * @since 5.113.0
+	 */
+	removeDeprecatedAttributes?: boolean | "unsafe";
+
+	/**
+	 * Remove SVG `desc` elements. Off by default because they describe the image for assistive technology.
+	 * @since 5.113.0
+	 */
+	removeDescriptions?: boolean;
+
+	/**
+	 * Remove the root SVG element's `width` and `height`, moving plain ones into a missing `viewBox`, so the image scales to whatever box it is placed in. Off by default because the image loses its intrinsic size.
+	 * @since 5.113.0
+	 */
+	removeDimensions?: boolean;
+
+	/**
+	 * Remove a DOCTYPE without an internal subset where no entity reference needs one. Off by default because a validating consumer reads the DTD it names.
+	 * @since 5.113.0
+	 */
+	removeDoctype?: boolean;
 
 	/**
 	 * Remove elements and attributes in known editor namespaces within SVG, preserving namespace declarations and unrelated XML data. Off by default because editor data may be needed to edit the image.
@@ -26132,7 +26301,22 @@ declare interface OptimizationMinimizeXml {
 	removeEditorData?: boolean;
 
 	/**
-	 * Remove empty `class`, `id` and `style` attributes on SVG elements unless the DTD declares them. Off by default because selectors and scripts can observe attribute presence.
+	 * Remove elements with one of these IDs or classes, with their content. Off by default because only the author knows which elements the image can lose.
+	 * @since 5.113.0
+	 */
+	removeElements?: {
+		/**
+		 * Classes whose elements are removed.
+		 */
+		class?: string[];
+		/**
+		 * IDs whose elements are removed.
+		 */
+		id?: string[];
+	};
+
+	/**
+	 * Remove empty `class`, `id` and `style` attributes on SVG elements unless the DTD declares them, and other unprefixed empty SVG attributes that read as absent, keeping links, languages, conditional tests, ARIA, data and event attributes. Off by default because selectors and scripts can observe attribute presence.
 	 * @since 5.113.0
 	 */
 	removeEmptyAttributes?: boolean;
@@ -26144,16 +26328,70 @@ declare interface OptimizationMinimizeXml {
 	removeEmptyElements?: boolean;
 
 	/**
+	 * Remove ID-free SVG content that renders nothing: `display="none"`, zero opacity outside clip paths, zero-size rectangles, circles, ellipses and images, paths and point lists that draw nothing, shapes that paint neither fill nor stroke, uses of what draws nothing, `tref` elements without a reference, and subtrees under `visibility="hidden"` that never set it back. Off by default because such content can still be read, and zero opacity still receives pointer events; skip what a style, a `switch` or (for opacity and sizes) an ancestor's filter, mask or clip path can observe, and documents with stylesheets, scripts, animations or DTDs.
+	 * @since 5.113.0
+	 */
+	removeHiddenElements?: boolean;
+
+	/**
 	 * Remove SVG `metadata` elements and their contents, preserving `title`, `desc` and the document element. Off by default because metadata can carry licensing and application data.
 	 * @since 5.113.0
 	 */
 	removeMetadata?: boolean;
 
 	/**
-	 * Remove unused prefixed namespace declarations within SVG, preserving default namespaces and prefixes referenced in names or content. Off by default because scripts can observe namespace declarations.
+	 * Remove unnamed SVG paths whose bounds, stroke included, lie wholly outside the root `viewBox`, outside transforms, filters, markers and styles. Off by default because a viewport of another aspect ratio letterboxes the `viewBox` and shows what lies past it.
+	 * @since 5.113.0
+	 */
+	removeOffCanvasPaths?: boolean;
+
+	/**
+	 * Remove SVG `image` elements referencing JPEG, PNG or GIF images. Off by default because those images disappear from the drawing.
+	 * @since 5.113.0
+	 */
+	removeRasterImages?: boolean;
+
+	/**
+	 * Remove `script` elements, event handler and `srcdoc` attributes, `javascript:` and `vbscript:` URLs and links to HTML or SVG `data:` documents, for SVG that must not run code. Off by default because the image loses its behavior.
+	 * @since 5.113.0
+	 */
+	removeScripts?: boolean;
+
+	/**
+	 * Remove SVG `title` elements. Off by default because they name the image for assistive technology and tooltips.
+	 * @since 5.113.0
+	 */
+	removeTitles?: boolean;
+
+	/**
+	 * Remove unprefixed attributes that no SVG, ARIA or animation specification defines from the SVG elements, keeping `data-`, `aria-`, `role` and event handler attributes; `"unsafe"` drops `role` too, as svgo does by default, though assistive technology reads it. Off by default because scripts and CSS outside the document can read them; skip documents with stylesheets or scripts.
+	 * @since 5.113.0
+	 */
+	removeUnknownAttributes?: boolean | "unsafe";
+
+	/**
+	 * Remove SVG-namespace elements that no SVG specification defines, with their content, which renders nothing; a `switch` child stays. Off by default because scripts and CSS selectors outside the document can still find them.
+	 * @since 5.113.0
+	 */
+	removeUnknownElements?: boolean;
+
+	/**
+	 * Remove unused prefixed namespace declarations within SVG, preserving default namespaces and prefixes referenced in names or content. On by default, since no name uses them; `false` keeps them for scripts that read namespace declarations.
 	 * @since 5.113.0
 	 */
 	removeUnusedNamespaces?: boolean;
+
+	/**
+	 * Remove the root SVG element's `viewBox` where it restates its plain `width` and `height`. Off by default because the image then no longer scales when CSS gives it another size.
+	 * @since 5.113.0
+	 */
+	removeViewBox?: boolean;
+
+	/**
+	 * Spell `xlink:href` as the SVG 2 `href` where an element has no `href`, a link's `xlink:show` as `target` and an `xlink:title` as a `title` child, and drop `xlink:type="simple"`, so the XLink namespace declaration can go. Off by default because browsers before SVG 2 read only `xlink:href`.
+	 * @since 5.113.0
+	 */
+	removeXlink?: boolean;
 
 	/**
 	 * Reuse unidentified duplicate leaf SVG paths without transforms through existing IDs and SVG 2 href references, preserving IDs and target element types. Require explicit context-free fill and stroke; compare identical authored paint before color cleanup. Off by default because consumers can observe element types; skip stylesheets, scripts, animations, duplicate IDs and DTDs.
@@ -26162,19 +26400,19 @@ declare interface OptimizationMinimizeXml {
 	reusePaths?: boolean;
 
 	/**
-	 * Shorten opaque SVG presentation colors using the CSS minifier, preserving paint servers, contextual colors and DTD-declared values. Off by default because selectors and scripts can observe attribute spelling.
+	 * Shorten opaque SVG presentation colors using the CSS minifier, preserving paint servers, contextual colors and DTD-declared values. On by default, as `minimize.html` normalizes attribute spellings; `false` keeps the source spelling where a selector or script reads it.
 	 * @since 5.113.0
 	 */
 	shortenColors?: boolean;
 
 	/**
-	 * Shorten SVG geometry and transform decimals and separators without rounding, changing units or rewriting exponent notation. Preserve DTD-declared values; off by default because selectors and scripts can observe attribute spelling.
+	 * Shorten SVG geometry and transform decimals and separators without rounding, changing units or rewriting exponent notation. Preserve DTD-declared values. On by default, as `minimize.html` normalizes attribute spellings; `false` keeps the source spelling where a selector or script reads it.
 	 * @since 5.113.0
 	 */
 	shortenNumbers?: boolean;
 
 	/**
-	 * Compact SVG path numbers, repeated commands and separators without rounding or changing segments, preserving arc flags and DTD-declared values. Off by default because selectors and scripts can observe attribute spelling.
+	 * Compact SVG path numbers, repeated commands and separators without rounding, preserving arc flags and DTD-declared values; drop segments that draw nothing, such as a line back to the start before `z`, where no marker, stylesheet, script, animation or ID can observe them. On by default, as `minimize.html` normalizes attribute spellings; `false` keeps the source spelling where a selector or script reads it.
 	 * @since 5.113.0
 	 */
 	shortenPathData?: boolean;
@@ -26741,6 +26979,23 @@ declare interface OptionsDelegatedModuleFactoryPlugin {
 	 */
 	associatedObjectForCache?: object;
 }
+
+/**
+ * Defines the options type used by this module.
+ */
+declare interface OptionsLazyCompilationPlugin {
+	/**
+	 * how the browser and the compiler talk
+	 */
+	backend: LazyCompilationTransport;
+	entries?: boolean;
+	imports?: boolean;
+
+	/**
+	 * additional filter for lazy compiled entrypoint modules
+	 */
+	test?: string | RegExp | GlobCondition | ((module: Module) => boolean);
+}
 declare interface OptionsStreamChunks {
 	source?: boolean;
 	finalSource?: boolean;
@@ -26831,7 +27086,7 @@ declare interface OptionsSyntaxParser {
 	/**
 	 * the parser itself at each token, for a reader that copies what it needs rather than taking a token of its own
 	 */
-	onTokenRead?: (parser: SyntaxParser) => void;
+	onTokenRead?: (parser: JavascriptTokenizer) => void;
 
 	/**
 	 * where comments are reported
@@ -26900,7 +27155,7 @@ declare class OriginalSource extends Source {
  */
 declare interface Output {
 	/**
-	 * Where files may be written, copied and cleaned outside of 'output.path'. 'true' allows anywhere, 'false' nowhere, and a list allows only inside those directories. When unset, assets plugins emit there are still written (refused with 'experiments.futureDefaults'), while 'output.copy' and 'output.clean' stay inside 'output.path'.
+	 * Where files may be written, copied and cleaned outside of 'output.path'. 'true' allows anywhere, 'false' nowhere, and a list allows only inside those directories. When unset, assets plugins emit and 'output.copy' copies there are still written, and 'output.clean' removes them once stale, each with a warning (refused with 'experiments.futureDefaults').
 	 * @since 5.113.0
 	 */
 	allowOutside?: boolean | string[];
@@ -27277,6 +27532,7 @@ declare interface OutputFileSystem {
 	) => void;
 	stat: StatFs;
 	lstat?: LStatFs;
+	realpath?: RealPathFs;
 	readFile: ReadFileFs;
 	createReadStream?: (
 		path: PathLikeFs,
@@ -27467,7 +27723,7 @@ declare interface OutputHtmlOptions {
  */
 declare interface OutputNormalized {
 	/**
-	 * Where files may be written, copied and cleaned outside of 'output.path'. 'true' allows anywhere, 'false' nowhere, and a list allows only inside those directories. When unset, assets plugins emit there are still written (refused with 'experiments.futureDefaults'), while 'output.copy' and 'output.clean' stay inside 'output.path'.
+	 * Where files may be written, copied and cleaned outside of 'output.path'. 'true' allows anywhere, 'false' nowhere, and a list allows only inside those directories. When unset, assets plugins emit and 'output.copy' copies there are still written, and 'output.clean' removes them once stale, each with a warning (refused with 'experiments.futureDefaults').
 	 * @since 5.113.0
 	 */
 	allowOutside?: boolean | string[];
@@ -27910,7 +28166,7 @@ declare interface ParsedTree {
 	/**
 	 * the tree
 	 */
-	tree: ColumnarSyntaxTree;
+	tree: SyntaxTree;
 
 	/**
 	 * its program
@@ -27939,12 +28195,42 @@ declare class Parser<TModule extends NormalModule = NormalModule> {
 	 * Parses the provided source and updates the parser state.
 	 */
 	parse(
-		source: string | Buffer | PreparsedAst,
+		source:
+			| string
+			| Buffer
+			| JsonObjectFs
+			| JsonValueFs[]
+			| { type: "Program"; comments?: CommentJavascriptParser[] },
 		state: ParserState<NormalModule>
 	): ParserState<NormalModule>;
 }
-declare interface ParserOptions {
-	[index: string]: any;
+type ParserAndGeneratorOf<T extends string> =
+	T extends keyof exports.ParsersAndGeneratorsByModuleType
+		? exports.ParsersAndGeneratorsByModuleType[T]
+		: [Parser, RuleSetParserOptions, Generator, RuleSetGeneratorOptions];
+type ParserHook<T extends string> =
+	T extends keyof exports.ParsersAndGeneratorsByModuleType
+		? SyncHook<
+				[
+					exports.ParsersAndGeneratorsByModuleType[T][0],
+					exports.ParsersAndGeneratorsByModuleType[T][1]
+				]
+			>
+		: SyncHook<[Parser, RuleSetParserOptions]>;
+
+/**
+ * The `parser` hooks, each over its module type's `ParsersAndGeneratorsByModuleType` entry.
+ */
+declare interface ParserHookMap {
+	name?: string;
+	for<T extends string>(key: T): ParserHook<T>;
+	get<T extends string>(key: T): undefined | ParserHook<T>;
+	intercept(
+		interceptor: HookMapInterceptor<
+			SyncHook<[Parser, RuleSetParserOptions]>,
+			string
+		>
+	): void;
 }
 type ParserOptionsByModuleType = ParserOptionsByModuleTypeKnown &
 	ParserOptionsByModuleTypeUnknown;
@@ -28052,8 +28338,7 @@ declare class ParserPosition {
  * One lexical scope, holding the names declared directly in it. Each set is
  * built only once a name goes into it, which most scopes never do.
  */
-declare class ParserScope {
-	constructor(flags: number);
+declare abstract class ParserScope {
 	flags: number;
 	var?: Set<string>;
 	lexical?: Set<string>;
@@ -28076,22 +28361,7 @@ declare class ParserSourceLocation {
 	source?: string;
 }
 type ParserState<TModule extends NormalModule = NormalModule> =
-	ParserStateBase<TModule> & Record<string, any>;
-
-/**
- * Defines the parser state base type used by this module.
- */
-declare interface ParserStateBase<TModule extends NormalModule = NormalModule> {
-	source: string | Buffer;
-	current: NormalModule;
-
-	/**
-	 * the module being parsed
-	 */
-	module: TModule;
-	compilation: Compilation;
-	options: WebpackOptionsNormalizedWithDefaults;
-}
+	exports.KnownParserState & { module: TModule } & Record<string, any>;
 type PartOf<R, M extends Record<number, number>, D> = number extends (R & {
 	readonly __nodeType: number;
 })["__nodeType"]
@@ -28546,9 +28816,6 @@ declare class PrefixSource extends Source {
 		) => void,
 		onName: (nameIndex: number, name: string) => void
 	): GeneratedSourceInfo;
-}
-declare interface PreparsedAst {
-	[index: string]: any;
 }
 type PreprocessedAsset = Asset & {
 	type: string;
@@ -29058,6 +29325,61 @@ declare interface ProgressPluginOptionsProgressBarBranch3Object {
 	 * Width of the progress bar in characters. Default: 25.
 	 */
 	width?: number;
+}
+
+/**
+ * terser's `mangle.properties` options, as `propertyNames` defaults them.
+ */
+declare interface PropertyMangleOptions {
+	/**
+	 * whether names builtins have are mangled too
+	 */
+	builtins: boolean;
+
+	/**
+	 * the names given so far, where names are cached
+	 */
+	cache: null | { props: Map<string, string> };
+
+	/**
+	 * false, or the suffix a debug name ends in
+	 */
+	debug: string | boolean;
+
+	/**
+	 * whether quoted names are kept
+	 */
+	keepQuoted: boolean | "strict";
+
+	/**
+	 * where mangled names come from
+	 */
+	nthIdentifier: IdentifierSource;
+
+	/**
+	 * whether only cached names are mangled
+	 */
+	onlyCache: boolean;
+
+	/**
+	 * which names are mangled
+	 */
+	regex: null | string | RegExp;
+
+	/**
+	 * the names never mangled
+	 */
+	reserved: string[];
+
+	/**
+	 * whether names read off undeclared globals are mangled
+	 */
+	undeclared: boolean;
+
+	/**
+	 * whether only names marked for mangling are mangled
+	 */
+	onlyAnnotated: boolean;
 }
 
 /**
@@ -30032,7 +30354,7 @@ declare interface ReferencedExport {
  * The cursor a regexp literal is validated through.
  */
 declare abstract class RegExpValidationState {
-	parser: SyntaxParser;
+	parser: JavascriptTokenizer;
 	validFlags: string;
 	unicodeProperties: UnicodePropertyTables;
 	source: string;
@@ -30580,7 +30902,6 @@ declare interface ResolveOptionsWebpackOptions {
 		| ""
 		| 0
 		| {
-				[index: string]: any;
 				/**
 				 * The run point of the plugin, required method.
 				 */
@@ -30653,7 +30974,6 @@ type ResolveOptionsWithDependencyType = ResolveOptionsWebpackOptions & {
 };
 type ResolvePluginInstance =
 	| {
-			[index: string]: any;
 			/**
 			 * The run point of the plugin, required method.
 			 */
@@ -30768,7 +31088,7 @@ declare interface ResolvedOptionsSyntaxParser {
 	/**
 	 * the parser itself at each token
 	 */
-	onTokenRead: null | ((parser: SyntaxParser) => void);
+	onTokenRead: null | ((parser: JavascriptTokenizer) => void);
 
 	/**
 	 * where comments are reported
@@ -31125,6 +31445,14 @@ type RuleSetConditionOrConditions =
 	| ((value: string) => boolean)
 	| RuleSetLogicalConditions
 	| RuleSetCondition[];
+type RuleSetGeneratorOptions =
+	| AssetGeneratorOptions
+	| EmptyGeneratorOptions
+	| CssGeneratorOptions
+	| CssModuleGeneratorOptions
+	| HtmlGeneratorOptions
+	| JsonGeneratorOptions
+	| { [index: string]: any };
 type RuleSetLoaderOptions = string | { [index: string]: any };
 
 /**
@@ -31188,6 +31516,14 @@ declare interface RuleSetLogicalConditionsAbsolute {
 	 */
 	or?: RuleSetConditionAbsolute[];
 }
+type RuleSetParserOptions =
+	| AssetParserOptions
+	| EmptyParserOptions
+	| CssParserOptions
+	| CssModuleParserOptions
+	| JavascriptParserOptions
+	| JsonParserOptions
+	| { [index: string]: any };
 
 /**
  * A rule description with conditions and effects for modules.
@@ -31257,7 +31593,14 @@ declare interface RuleSetRule {
 	/**
 	 * The options for the module generator.
 	 */
-	generator?: { [index: string]: any };
+	generator?:
+		| AssetGeneratorOptions
+		| EmptyGeneratorOptions
+		| CssGeneratorOptions
+		| CssModuleGeneratorOptions
+		| HtmlGeneratorOptions
+		| JsonGeneratorOptions
+		| { [index: string]: any };
 
 	/**
 	 * Match the module resource against glob patterns, `!` in front of a pattern excludes it. Combines with `test`, `include` and `exclude`.
@@ -31328,7 +31671,14 @@ declare interface RuleSetRule {
 	/**
 	 * Options for parsing.
 	 */
-	parser?: { [index: string]: any };
+	parser?:
+		| AssetParserOptions
+		| EmptyParserOptions
+		| CssParserOptions
+		| CssModuleParserOptions
+		| JavascriptParserOptions
+		| JsonParserOptions
+		| { [index: string]: any };
 
 	/**
 	 * Match the import phase of the dependency.
@@ -31664,7 +32014,8 @@ declare class RuntimeChunkPlugin {
 	 */
 	apply(compiler: Compiler): void;
 }
-type RuntimeCondition = undefined | string | boolean | SortableSet<string>;
+type RuntimeCondition =
+	undefined | string | boolean | SortableSet<string, string>;
 type RuntimeId = string | number;
 declare class RuntimeModule extends Module {
 	/**
@@ -31740,8 +32091,8 @@ declare class RuntimeModule extends Module {
 	static KINDS: Set<
 		| "html"
 		| "runtime"
-		| "normal"
 		| "css"
+		| "normal"
 		| "context"
 		| "remote"
 		| "consume-shared"
@@ -31770,7 +32121,7 @@ declare interface RuntimeRequirementsContext {
 	 */
 	codeGenerationResults: CodeGenerationResults;
 }
-type RuntimeSpec = undefined | string | SortableSet<string>;
+type RuntimeSpec = undefined | string | SortableSet<string, string>;
 
 /**
  * Represents RuntimeSpecMap.
@@ -31880,6 +32231,11 @@ declare abstract class RuntimeTemplate {
 	supportsLet(): boolean;
 	supportsMethodShorthand(): boolean;
 	supportsLogicalAssignment(): boolean;
+
+	/**
+	 * Computed property keys came with method shorthand (ES2015).
+	 */
+	supportsComputedPropertyKey(): undefined | boolean;
 	supportsArrowFunction(): boolean;
 	supportsAsyncFunction(): boolean;
 	supportsGenerator(): boolean;
@@ -31888,6 +32244,9 @@ declare abstract class RuntimeTemplate {
 	supportsSpread(): boolean;
 	supportsObjectHasOwn(): boolean;
 	supportsSymbol(): boolean;
+	supportsObjectAssign(): boolean;
+	supportsDomIterable(): boolean;
+	supportsDomAppendRemove(): boolean;
 	supportsForOf(): boolean;
 	supportsDestructuring(): boolean;
 	supportsBigIntLiteral(): boolean;
@@ -32004,6 +32363,18 @@ declare abstract class RuntimeTemplate {
 	entryBaseUri(runtime: RuntimeSpec): undefined | null | string;
 
 	/**
+	 * Whether a `type: "classic"` worker runs code generated for this runtime. Its chunk
+	 * is a script, where `import.meta` does not parse, so no analyzable form may reach it.
+	 */
+	isClassicWorkerRuntime(runtime?: RuntimeSpec): boolean;
+
+	/**
+	 * Keeps the runtime form in code a classic worker runs, recording why on the module.
+	 * Asked beside `supportsAnalyzable`, whose other answers don't vary by runtime.
+	 */
+	classicWorkerBailout(module?: Module, runtime?: RuntimeSpec): boolean;
+
+	/**
 	 * `output.publicPath` as the constant it will be, for code that would otherwise read
 	 * `__webpack_require__.p` for a value that never changes. `undefined` when only the
 	 * hash could say, or when a runtime reassigns `__webpack_public_path__` - then the
@@ -32012,6 +32383,13 @@ declare abstract class RuntimeTemplate {
 	constantPublicPath(): undefined | string;
 	supportTemplateLiteral(): boolean;
 	supportNodePrefixForCoreModules(): boolean;
+
+	/**
+	 * The keyword the runtime declares its variables with: always `var`, which
+	 * ES5 targets show the runtime is correct with, and which lets a minifier
+	 * hoist them and drop the function each runtime module is wrapped in.
+	 */
+	renderRuntimeDeclaration(): "var";
 
 	/**
 	 * Renders node prefix for core module.
@@ -32399,7 +32777,7 @@ declare abstract class RuntimeTemplate {
 		/**
 		 * only execute the statement in some runtimes
 		 */
-		runtimeCondition?: string | boolean | SortableSet<string>;
+		runtimeCondition?: string | boolean | SortableSet<string, string>;
 		/**
 		 * if set, will be filled with runtime requirements
 		 */
@@ -32450,6 +32828,10 @@ declare abstract class RuntimeTemplate {
 		 * module dependency
 		 */
 		dependency?: ModuleDependency;
+		/**
+		 * chunk init fragments receiving the native import of a linked module's init function
+		 */
+		chunkInitFragments?: InitFragment<ChunkRenderContextJavascriptModulesPlugin>[];
 	}): [string, string];
 
 	/**
@@ -32520,6 +32902,10 @@ declare abstract class RuntimeTemplate {
 		 * true, when a whole-namespace value may use a decoupled namespace object that keeps the original export names
 		 */
 		mangleableNamespace?: boolean;
+		/**
+		 * chunk init fragments, which import the export of a module linked across chunks
+		 */
+		chunkInitFragments?: InitFragment<ChunkRenderContextJavascriptModulesPlugin>[];
 	}): string;
 
 	/**
@@ -32566,7 +32952,8 @@ declare abstract class RuntimeTemplate {
 		overridePublicPath: undefined | string,
 		chunk: Chunk,
 		module: Module,
-		chunkGraph: ChunkGraph
+		chunkGraph: ChunkGraph,
+		runtime?: RuntimeSpec
 	): null | string;
 
 	/**
@@ -32990,6 +33377,24 @@ declare interface Selector<A, B> {
 	(input: A): undefined | null | B;
 }
 type SemVerRangeItem = undefined | string | number;
+type SerializableClassConstructor<T extends SerializingInstance> =
+	| {
+			new (
+				...params: never[]
+			): T &
+				SerializingInstance & {
+					deserialize(
+						context: ObjectDeserializerContextObjectMiddlewareObject_3
+					): void;
+				};
+			deserialize?: undefined;
+	  }
+	| {
+			new (...params: never[]): T;
+			deserialize(
+				context: ObjectDeserializerContextObjectMiddlewareObject_3
+			): T;
+	  };
 
 /**
  * Represents Serializer.
@@ -33039,6 +33444,14 @@ declare abstract class SerializerMiddleware<
 		data: SerializedType,
 		context: Context
 	): DeserializedType | Promise<DeserializedType>;
+}
+
+/**
+ * An instance that writes itself. Methods, so a class may narrow its context
+ * to the values it writes.
+ */
+declare interface SerializingInstance {
+	serialize(context: ObjectSerializerContextObjectMiddlewareObject_4): void;
 }
 type ServerLazyCompilationBackend = ServerImportHttp | ServerImportHttps;
 declare interface SetIterator<T> extends IteratorObject<T, undefined> {
@@ -33504,7 +33917,7 @@ declare interface SortFunction<T> {
 /**
  * A subset of Set that offers sorting functionality
  */
-declare class SortableSet<T> extends Set<T> {
+declare class SortableSet<T, C = never> extends Set<T> {
 	/**
 	 * Create a new sortable set
 	 */
@@ -33514,17 +33927,17 @@ declare class SortableSet<T> extends Set<T> {
 	 * Sort with a comparer function
 	 */
 	sortWith(sortFn?: SortFunction<T>): void;
-	sort(): SortableSet<T>;
+	sort(): SortableSet<T, C>;
 
 	/**
 	 * Get data from cache
 	 */
-	getFromCache<R>(fn: (set: SortableSet<T>) => R): R;
+	getFromCache<R extends C>(fn: (set: SortableSet<T, C>) => R): R;
 
 	/**
 	 * Get data from cache (ignoring sorting)
 	 */
-	getFromUnorderedCache<R>(fn: (set: SortableSet<T>) => R): R;
+	getFromUnorderedCache<R extends C>(fn: (set: SortableSet<T, C>) => R): R;
 
 	/**
 	 * Returns the raw array.
@@ -33649,7 +34062,7 @@ declare interface SourceMapDevToolPluginOptions {
 	/**
 	 * Appends the given value to the original asset. Usually the #sourceMappingURL comment. [url] is replaced with a URL to the source map file. false disables the appending.
 	 */
-	append?: null | string | false | TemplatePathFn<PathData>;
+	append?: null | string | false | TemplatePathFn;
 
 	/**
 	 * Indicates whether column mappings should be used (defaults to true).
@@ -33796,13 +34209,14 @@ declare interface SourcePosition {
  * ```
  */
 declare abstract class SourceProcessor<
-	TPath extends NodePath<TNode, unknown>,
+	TPath extends NodePath<TNode, TValue>,
 	TNode,
+	TValue,
 	TProcessOptions = Record<never, never>,
 	TPrintOptions = PrintOptions,
 	TParts extends NodeParts = AnyParts,
-	TState = unknown,
-	TVisitors = VisitorMapSourceProcessorObject_1<TPath>
+	TState = undefined,
+	TVisitors = VisitorMap<TPath>
 > {
 	/**
 	 * Register one bucket for several node types, as a map naming each would;
@@ -33814,6 +34228,7 @@ declare abstract class SourceProcessor<
 	): SourceProcessor<
 		TPath,
 		TNode,
+		TValue,
 		TProcessOptions,
 		TPrintOptions,
 		TParts,
@@ -33831,6 +34246,7 @@ declare abstract class SourceProcessor<
 	): SourceProcessor<
 		TPath,
 		TNode,
+		TValue,
 		TProcessOptions,
 		TPrintOptions,
 		TParts,
@@ -33842,10 +34258,11 @@ declare abstract class SourceProcessor<
 	 * Register a visitor map built at runtime, keyed by any node type.
 	 */
 	use(
-		map: VisitorMapSourceProcessorObject_1<TPath>
+		map: VisitorMap<TPath>
 	): SourceProcessor<
 		TPath,
 		TNode,
+		TValue,
 		TProcessOptions,
 		TPrintOptions,
 		TParts,
@@ -33917,11 +34334,11 @@ type SourceType =
 	| "preload"
 	| "script-module"
 	| "modulepreload"
+	| "srcdoc"
 	| "src"
 	| "srcset"
 	| "stylesheet-style"
 	| "stylesheet-style-attribute"
-	| "srcdoc"
 	| "msapplication-task";
 type SourceTypeOrResolver =
 	| "html"
@@ -33932,11 +34349,11 @@ type SourceTypeOrResolver =
 	| "preload"
 	| "script-module"
 	| "modulepreload"
+	| "srcdoc"
 	| "src"
 	| "srcset"
 	| "stylesheet-style"
 	| "stylesheet-style-attribute"
-	| "srcdoc"
 	| "msapplication-task"
 	| ((attrs: Map<string, string>, css: boolean) => SourceType);
 type SourceValue = string | Buffer;
@@ -34197,8 +34614,8 @@ declare class StartupEntrypointRuntimeModule extends RuntimeModule {
 	static KINDS: Set<
 		| "html"
 		| "runtime"
-		| "normal"
 		| "css"
+		| "normal"
 		| "context"
 		| "remote"
 		| "consume-shared"
@@ -34678,7 +35095,7 @@ type StatsFactoryGetItemNameHookMap = KnownStatsFactoryGetItemNameHookMap & {
 type StatsFactoryGroup<K extends keyof exports.StatsFactoryItemKeys> =
 	K extends keyof exports.StatsFactoryGroupKeys
 		? exports.StatsFactoryGroupKeys[K]
-		: object;
+		: StatsGroup<exports.StatsFactoryItemKeys[K][1]>;
 type StatsFactoryGroupResultsHookMap = KnownStatsFactoryGroupResultsHookMap & {
 	for(
 		key: string
@@ -34747,6 +35164,9 @@ type StatsFactoryResultSortHookMap = KnownStatsFactoryResultSortHookMap & {
 		key: string
 	): SyncBailHook<[Comparator<any>[], StatsFactoryContext], void>;
 } & HookMap<SyncBailHook<[Comparator<any>[], StatsFactoryContext], void>>;
+type StatsGroup<Item> = exports.KnownStatsGroup & {
+	children?: Item[];
+} & Record<string, StatsJsonValue>;
 type StatsJsonValue =
 	| undefined
 	| null
@@ -35424,181 +35844,563 @@ declare interface SyncModuleIdsPluginOptions {
 }
 type SyncWasmModuleBuildMeta = exports.KnownBuildMeta &
 	Record<string, any> &
-	KnownSyncWasmModuleBuildMeta;
+	exports.KnownSyncWasmModuleBuildMeta;
 
 /**
- * The ECMAScript parser webpack owns, ported from acorn 8.18.0 so the bundler
- * ships no parser dependency. `WebpackParser` below subclasses it and
- * overrides the hot paths.
- * acorn source: https://github.com/acornjs/acorn/blob/8.18.0/acorn/src/state.js
+ * A JavaScript syntax tree held as a struct of arrays: a node is an integer
+ * id from 1, `0` is no node, and it reads as the CSS and HTML paths do.
+ * @experimental exposed as `webpack.javascript.syntax.parser.SyntaxTree`; unstable API
  */
-declare class SyntaxParser {
-	constructor(
-		options: undefined | null | Partial<OptionsSyntaxParser>,
-		input: string,
-		startPos?: number
-	);
-	options: ResolvedOptionsSyntaxParser;
-	sourceFile: null | string;
-	keywords: RegExp;
-	reservedWords: RegExp;
-	reservedWordsStrict: RegExp;
-	reservedWordsStrictBind: RegExp;
-	input: string;
-	containsEsc: boolean;
-	pos: number;
-	curLine: number;
-	lineStart: number;
-	type: TokenType;
-	value: any;
-	end: number;
-	start: number;
-	endLoc?: Position;
-	startLoc?: Position;
-	lastTokStartLoc?: null | Position;
-	lastTokEndLoc?: null | Position;
-	lastTokEnd: number;
-	lastTokStart: number;
-	context: TokContextLike[];
-	exprAllowed: boolean;
-	inModule: boolean;
-	strict: boolean;
-	potentialArrowAt: number;
-	potentialArrowInForAwait: boolean;
-	awaitIdentPos: number;
-	awaitPos: number;
-	yieldPos: number;
-	labels: LabelLike[];
-	undefinedExports: Record<string, NodeLike>;
+declare class SyntaxTree {
+	constructor();
 
 	/**
-	 * Set by the parse entry points; a parser that only hands out tokens
-	 * keeps its top-level scope and reads its contexts instead.
+	 * Hands the columns back once nothing reads the tree: the next tree reuses
+	 * small ones, and a large one's ArrayBuffers are freed at once, where they
+	 * would otherwise outlast the parse into the work after it.
 	 */
-	parsing: boolean;
-	scopeStack: ParserScope[];
-	regexpState: null | RegExpValidationState;
-	privateNameStack: any[];
-	inTemplateElement: boolean;
+	release(): void;
 
 	/**
-	 * Whether a directive prologue starting at `start` opens with `"use strict"`.
-	 * acorn source: https://github.com/acornjs/acorn/blob/8.19.0/acorn/src/parseutil.js
+	 * Forgets every node, keeping the columns for the next tree.
 	 */
-	strictDirective(start: number): boolean;
-	unexpected(pos?: number): never;
-	initialContext(): TokContextLike[];
-	enterScope(flags: number): void;
+	reset(): void;
+	add(type: number, start: number, end: number): number;
 
 	/**
-	 * Report a parse error, naming where in the source it was found.
-	 * acorn source: https://github.com/acornjs/acorn/blob/8.18.0/acorn/src/location.js
+	 * Sets one field of a node: a child node, an array of them for a list,
+	 * `0` or null where ESTree has null.
 	 */
-	raise(pos: number, message: string): never;
+	set(
+		node: number,
+		name: string,
+		value?:
+			| null
+			| string
+			| number
+			| bigint
+			| boolean
+			| RegExp
+			| { cooked?: null | string; raw: string }
+			| (null | number)[]
+	): void;
 
 	/**
-	 * An error the parse can go on past: `parseProgram` reports it and goes on.
+	 * Writes a node from its record, each slot a child node, a list from
+	 * `addList` or a value from `addValue`, `0` or left out for none.
 	 */
-	raiseRecoverable(pos: number, message: string): void;
-	curPosition(): undefined | Position;
-	skipLineComment(startSkip: number): void;
-	curContext(): TokContextLike;
+	addNode<T extends string = string>(
+		type: number | TreeTypeCode<T>,
+		start: number,
+		end: number,
+		flags: number,
+		slot0?: null | number,
+		slot1?: null | number,
+		slot2?: null | number,
+		slot3?: null | number
+	): TreeNode<T>;
 
 	/**
-	 * Whether a `{` here opens a block rather than an object literal, which the
-	 * token before it decides.
+	 * `addNode` for a node whose record holds no slot, as `this`.
 	 */
-	braceIsBlock(prevType: TokenType): boolean;
+	addNode0<T extends string = string>(
+		type: number | TreeTypeCode<T>,
+		start: number,
+		end: number,
+		flags: number
+	): TreeNode<T>;
 
 	/**
-	 * Whether the enclosing function is a generator. A parse reads its scope: a
-	 * method's `*` pushes no `function` context, which only the tokenizer reads.
-	 * The tokenizer alone enters no function scope, so it reads its contexts.
+	 * `addNode` for a node whose record holds two slots, as a member
+	 * expression or a call does, written without reading its slot count.
 	 */
-	inGeneratorContext(): boolean;
-	updateContext(prevType: TokenType): void;
+	addNode2<T extends string = string>(
+		type: number | TreeTypeCode<T>,
+		start: number,
+		end: number,
+		flags: number,
+		slot0: number,
+		slot1: number
+	): TreeNode<T>;
 
 	/**
-	 * A module reads `<!--` as `<`, `!` and `--`, where a script, as webpack
-	 * emits a module into, reads an HTML-style comment.
+	 * `addNode` for a literal, its value and raw text written in place, as a
+	 * parse writes one for every string and number.
 	 */
-	readHtmlOpenAsOperators(pos: number): void;
+	addLiteralNode(
+		start: number,
+		end: number,
+		value: TreeValue,
+		raw: string
+	): TreeNode<"Literal">;
 
 	/**
-	 * Move past the current token.
-	 * acorn source: https://github.com/acornjs/acorn/blob/8.18.0/acorn/src/tokenize.js
+	 * `addNode` for a node whose record is one value, as an identifier's name.
 	 */
-	next(ignoreEscapeSequenceInKeyword?: boolean): void;
-	getToken(): Token;
-	nextToken(): void;
-	readToken(code: number): void;
-	fullCharCodeAt(pos: number): number;
-	fullCharCodeAtPos(): number;
-	skipBlockComment(): void;
-	skipSpace(): void;
-	finishToken(type: TokenType, value?: any): void;
-	readToken_dot(): void;
-	readToken_slash(): void;
-	readToken_mult_modulo_exp(code: number): void;
-	readToken_pipe_amp(code: number): void;
-	readToken_caret(): void;
-	readToken_plus_min(code: number): void;
-	readToken_lt_gt(code: number): void;
-	readToken_eq_excl(code: number): void;
-	readToken_question(): void;
-	readToken_numberSign(): void;
-	getTokenFromCode(code: number): void;
-	finishOp(type: TokenType, size: number): void;
+	addValueNode<T extends string = string>(
+		type: number | TreeTypeCode<T>,
+		start: number,
+		end: number,
+		value: TreeValue
+	): TreeNode<T>;
+	addValue(
+		value?:
+			| null
+			| string
+			| number
+			| bigint
+			| boolean
+			| RegExp
+			| { cooked?: null | string; raw: string }
+	): number;
+	addList(items: number[], count: number): number;
 
 	/**
-	 * Check a regexp literal's flags.
-	 * acorn source: https://github.com/acornjs/acorn/blob/8.18.0/acorn/src/regexp.js
+	 * Retypes a node whose record the new type reads the same, as an
+	 * expression the parser then reads as a pattern.
 	 */
-	validateRegExpFlags(state: RegExpValidationState): void;
+	setType(node: number, type: number): void;
 
 	/**
-	 * Check a regexp literal's pattern, re-reading it once a group name shows
-	 * that the named-capture goal symbol was the right one.
+	 * Retypes a node whose record the new type lays out otherwise, as a `while`
+	 * turned into a `for`: it keeps its id and gets an empty record of the new type.
+	 * @experimental `javascript.syntax` tree; unstable API
 	 */
-	validateRegExpPattern(state: RegExpValidationState): void;
-	readRegexp(): void;
+	setTypeEmpty(node: number, type: number): void;
 
 	/**
-	 * Read digits in the given radix, or `null` where none were there or the
-	 * count did not match what an escape asked for.
+	 * Sets the slot a node's record holds a part in.
 	 */
-	readInt(
-		radix: number,
-		len?: number,
-		maybeLegacyOctalNumericLiteral?: boolean
-	): null | number;
-	readRadixNumber(radix: number): void;
-	readNumber(startsWithDot: boolean): void;
-	readCodePoint(): number;
-	readString(quote: number): void;
-	tryReadTemplateToken(): void;
+	setPart(part: number, node: number, text: string): void;
 
 	/**
-	 * Report a bad escape, unless it sits in a tagged template, where the raw
-	 * text is still well-formed and only the cooked value is lost.
+	 * Writes a parsed node and everything under it, children before their
+	 * parent in source order, as the parser writes; a child already written
+	 * stands as its id.
 	 */
-	invalidStringToken(position: number, message: string): void;
-	readTmplToken(): void;
-	readInvalidTemplateToken(): void;
-	readEscapedChar(inTemplate: boolean): string;
-	readHexChar(len: number): number;
+	addEstree(root: EstreeInput, input?: string, skipUnknown?: boolean): number;
 
 	/**
-	 * Read an identifier's text, recording in `containsEsc` whether any of it
-	 * was written as an escape - which stops it reading as a keyword.
+	 * Writes a node a plugin built while this tree is read into it, keeping
+	 * the lazy objects already made reading the columns the write may grow.
 	 */
-	readWord1(): string;
-	readWord(): void;
-	[Symbol.iterator](): Iterator<Token, Token>;
-	static tokenizer(
-		input: string,
-		options?: Partial<OptionsSyntaxParser>
-	): SyntaxParser;
+	appendEstree(object: EstreeInput, input: string): number;
+
+	/**
+	 * Grows the columns once to hold this many more nodes, slots, lists and
+	 * list items, where writing a tree of a known size would double them,
+	 * copying each column every time.
+	 */
+	reserve(nodes: number, slots: number, lists: number, items: number): void;
+
+	/**
+	 * The ESTree object of a node of this tree, the same object each time:
+	 * the lazy one once `lazyEstree` was asked for, else as `toEstreeObject`
+	 * builds it without options.
+	 */
+	estree(
+		node: number
+	):
+		| null
+		| ImportDeclaration
+		| ExportNamedDeclaration
+		| ExportAllDeclaration
+		| ImportExpressionImport
+		| UnaryExpression
+		| ArrayExpression
+		| ArrowFunctionExpression
+		| AssignmentExpression
+		| AwaitExpression
+		| BinaryExpression
+		| SimpleCallExpression
+		| NewExpression
+		| ChainExpression
+		| ClassExpression
+		| ConditionalExpression
+		| FunctionExpression
+		| Identifier
+		| SimpleLiteral
+		| RegExpLiteral
+		| BigIntLiteral
+		| LogicalExpression
+		| MemberExpression
+		| MetaProperty
+		| ObjectExpression
+		| SequenceExpression
+		| TaggedTemplateExpression
+		| TemplateLiteral
+		| ThisExpression
+		| UpdateExpression
+		| YieldExpression
+		| SpreadElement
+		| PrivateIdentifier
+		| Super
+		| FunctionDeclaration
+		| VariableDeclaration
+		| ClassDeclaration
+		| ExpressionStatement
+		| BlockStatement
+		| StaticBlock
+		| EmptyStatement
+		| DebuggerStatement
+		| WithStatement
+		| ReturnStatement
+		| LabeledStatement
+		| BreakStatement
+		| ContinueStatement
+		| IfStatement
+		| SwitchStatement
+		| ThrowStatement
+		| TryStatement
+		| WhileStatement
+		| DoWhileStatement
+		| ForStatement
+		| ForInStatement
+		| ForOfStatement
+		| ExportDefaultDeclaration
+		| MethodDefinition
+		| PropertyDefinition
+		| VariableDeclarator
+		| Program
+		| AssignmentProperty
+		| Property
+		| CatchClause
+		| ClassBody
+		| ImportSpecifier
+		| ImportDefaultSpecifier
+		| ImportNamespaceSpecifier
+		| ExportSpecifier
+		| ObjectPattern
+		| ArrayPattern
+		| RestElement
+		| AssignmentPattern
+		| SwitchCase
+		| TemplateElement;
+
+	/**
+	 * The ESTree object of a node of this tree as `toEstreeObject` builds it,
+	 * the same object for the same options. A long node reads each child from
+	 * the tree when its field is first read: a release copies what they read.
+	 */
+	estreeObject(
+		node: number,
+		options?: EstreeObjectOptions,
+		input?: string
+	):
+		| null
+		| ImportDeclaration
+		| ExportNamedDeclaration
+		| ExportAllDeclaration
+		| ImportExpressionImport
+		| UnaryExpression
+		| ArrayExpression
+		| ArrowFunctionExpression
+		| AssignmentExpression
+		| AwaitExpression
+		| BinaryExpression
+		| SimpleCallExpression
+		| NewExpression
+		| ChainExpression
+		| ClassExpression
+		| ConditionalExpression
+		| FunctionExpression
+		| Identifier
+		| SimpleLiteral
+		| RegExpLiteral
+		| BigIntLiteral
+		| LogicalExpression
+		| MemberExpression
+		| MetaProperty
+		| ObjectExpression
+		| SequenceExpression
+		| TaggedTemplateExpression
+		| TemplateLiteral
+		| ThisExpression
+		| UpdateExpression
+		| YieldExpression
+		| SpreadElement
+		| PrivateIdentifier
+		| Super
+		| FunctionDeclaration
+		| VariableDeclaration
+		| ClassDeclaration
+		| ExpressionStatement
+		| BlockStatement
+		| StaticBlock
+		| EmptyStatement
+		| DebuggerStatement
+		| WithStatement
+		| ReturnStatement
+		| LabeledStatement
+		| BreakStatement
+		| ContinueStatement
+		| IfStatement
+		| SwitchStatement
+		| ThrowStatement
+		| TryStatement
+		| WhileStatement
+		| DoWhileStatement
+		| ForStatement
+		| ForInStatement
+		| ForOfStatement
+		| ExportDefaultDeclaration
+		| MethodDefinition
+		| PropertyDefinition
+		| VariableDeclarator
+		| Program
+		| AssignmentProperty
+		| Property
+		| CatchClause
+		| ClassBody
+		| ImportSpecifier
+		| ImportDefaultSpecifier
+		| ImportNamespaceSpecifier
+		| ExportSpecifier
+		| ObjectPattern
+		| ArrayPattern
+		| RestElement
+		| AssignmentPattern
+		| SwitchCase
+		| TemplateElement;
+
+	/**
+	 * A node's ESTree object, as `estree` makes it: a path's way to an object
+	 * for code that still reads one.
+	 */
+	object(
+		node: number
+	):
+		| null
+		| ImportDeclaration
+		| ExportNamedDeclaration
+		| ExportAllDeclaration
+		| ImportExpressionImport
+		| UnaryExpression
+		| ArrayExpression
+		| ArrowFunctionExpression
+		| AssignmentExpression
+		| AwaitExpression
+		| BinaryExpression
+		| SimpleCallExpression
+		| NewExpression
+		| ChainExpression
+		| ClassExpression
+		| ConditionalExpression
+		| FunctionExpression
+		| Identifier
+		| SimpleLiteral
+		| RegExpLiteral
+		| BigIntLiteral
+		| LogicalExpression
+		| MemberExpression
+		| MetaProperty
+		| ObjectExpression
+		| SequenceExpression
+		| TaggedTemplateExpression
+		| TemplateLiteral
+		| ThisExpression
+		| UpdateExpression
+		| YieldExpression
+		| SpreadElement
+		| PrivateIdentifier
+		| Super
+		| FunctionDeclaration
+		| VariableDeclaration
+		| ClassDeclaration
+		| ExpressionStatement
+		| BlockStatement
+		| StaticBlock
+		| EmptyStatement
+		| DebuggerStatement
+		| WithStatement
+		| ReturnStatement
+		| LabeledStatement
+		| BreakStatement
+		| ContinueStatement
+		| IfStatement
+		| SwitchStatement
+		| ThrowStatement
+		| TryStatement
+		| WhileStatement
+		| DoWhileStatement
+		| ForStatement
+		| ForInStatement
+		| ForOfStatement
+		| ExportDefaultDeclaration
+		| MethodDefinition
+		| PropertyDefinition
+		| VariableDeclarator
+		| Program
+		| AssignmentProperty
+		| Property
+		| CatchClause
+		| ClassBody
+		| ImportSpecifier
+		| ImportDefaultSpecifier
+		| ImportNamespaceSpecifier
+		| ExportSpecifier
+		| ObjectPattern
+		| ArrayPattern
+		| RestElement
+		| AssignmentPattern
+		| SwitchCase
+		| TemplateElement;
+
+	/**
+	 * The lazy ESTree object of a node: it builds a child's object the first
+	 * time its field is read, so a node nothing reads gets none. From then on
+	 * `estree` serves these objects for every node of this tree.
+	 */
+	lazyEstree(
+		node: number
+	):
+		| null
+		| ImportDeclaration
+		| ExportNamedDeclaration
+		| ExportAllDeclaration
+		| ImportExpressionImport
+		| UnaryExpression
+		| ArrayExpression
+		| ArrowFunctionExpression
+		| AssignmentExpression
+		| AwaitExpression
+		| BinaryExpression
+		| SimpleCallExpression
+		| NewExpression
+		| ChainExpression
+		| ClassExpression
+		| ConditionalExpression
+		| FunctionExpression
+		| Identifier
+		| SimpleLiteral
+		| RegExpLiteral
+		| BigIntLiteral
+		| LogicalExpression
+		| MemberExpression
+		| MetaProperty
+		| ObjectExpression
+		| SequenceExpression
+		| TaggedTemplateExpression
+		| TemplateLiteral
+		| ThisExpression
+		| UpdateExpression
+		| YieldExpression
+		| SpreadElement
+		| PrivateIdentifier
+		| Super
+		| FunctionDeclaration
+		| VariableDeclaration
+		| ClassDeclaration
+		| ExpressionStatement
+		| BlockStatement
+		| StaticBlock
+		| EmptyStatement
+		| DebuggerStatement
+		| WithStatement
+		| ReturnStatement
+		| LabeledStatement
+		| BreakStatement
+		| ContinueStatement
+		| IfStatement
+		| SwitchStatement
+		| ThrowStatement
+		| TryStatement
+		| WhileStatement
+		| DoWhileStatement
+		| ForStatement
+		| ForInStatement
+		| ForOfStatement
+		| ExportDefaultDeclaration
+		| MethodDefinition
+		| PropertyDefinition
+		| VariableDeclarator
+		| Program
+		| AssignmentProperty
+		| Property
+		| CatchClause
+		| ClassBody
+		| ImportSpecifier
+		| ImportDefaultSpecifier
+		| ImportNamespaceSpecifier
+		| ExportSpecifier
+		| ObjectPattern
+		| ArrayPattern
+		| RestElement
+		| AssignmentPattern
+		| SwitchCase
+		| TemplateElement;
+
+	/**
+	 * Records that the legacy `assert` keyword opens a declaration's attributes.
+	 */
+	markLegacyAssert(node: number): void;
+	legacyAssert(node: number): boolean;
+
+	/**
+	 * Where the text reads `<!--` as `<`, `!` and `--`, as only a module does;
+	 * a script, the source's text set in one, would read a comment from there.
+	 */
+	htmlOpensAsOperators(): ReadonlyArray<number>;
+
+	/**
+	 * The node a lazy object of this tree stands for, the way back from `lazyEstree`.
+	 */
+	nodeOf(object: NodeEstreeIndex): number;
+
+	/**
+	 * The columns a reader of this tree's nodes keeps reading after the tree is
+	 * released and reused: a release copies them for it, as for a lazy object.
+	 */
+	pinSource(): LazySource;
+
+	/**
+	 * Lets a release skip copying the columns for readers of nodes the text
+	 * parses back to: such a reader parses the text again if it reads later.
+	 */
+	setRebuild(rebuild: () => SyntaxTree): void;
+
+	/**
+	 * The source an evaluation of a node reads: unpinned when a rebuild can
+	 * make the node again, so a release copies nothing for it.
+	 */
+	evaluationSource(node: number): LazySource;
+	type(node: number): number;
+	start(node: number): number;
+	end(node: number): number;
+	range(node: number): [number, number];
+	name(node: number): string;
+	value(
+		node: number
+	):
+		| undefined
+		| null
+		| string
+		| number
+		| bigint
+		| boolean
+		| RegExp
+		| { cooked?: null | string; raw: string };
+	fieldCount(field: number, node: number): number;
+
+	/**
+	 * Walks a node and what it holds, each before its children in field order.
+	 */
+	findNode(node: number, test: (node: number) => undefined | boolean): boolean;
+	field(i: number, field: number, node: number): number;
+	flag(flag: number, node: number): boolean;
+
+	/**
+	 * Pushes a node's children in its fields' order, holes left out, for a
+	 * walk that reaches every node without naming each type's fields.
+	 */
+	pushChildren(node: number, out: number[]): void;
+
+	/**
+	 * Writes a node's children as `pushChildren` pushes them, from `at` on, so
+	 * a walk can reuse one list as its stack without resizing it.
+	 */
+	writeChildren(node: number, out: number[], at: number): number;
+	textOf(part: number, node: number): null | string;
 }
 
 /**
@@ -35815,6 +36617,11 @@ declare interface TerserCompressAliases {
 	pure_conversions?: boolean;
 
 	/**
+	 * terser's name for `pureGetters`
+	 */
+	pure_getters?: boolean | "strict";
+
+	/**
 	 * terser's name for `pureFuncs`
 	 */
 	pure_funcs?: null | string[];
@@ -35862,20 +36669,200 @@ declare interface TerserMangleAliases {
 }
 
 /**
- * Options for running loaders on the worker threads.
+ * terser's `compress` options webpack's printer does not read: terser runs
+ * them outside `futureDefaults`, and the printer passes them by.
  */
-declare interface ThreadsLoadersOptions {
+declare interface TerserOnlyCompressOptions {
 	/**
-	 * Number of loader jobs a thread runs at once. Defaults to `20`; the CPU part still runs one at a time.
-	 * @since 5.113.0
+	 * replace `arguments[index]` with the parameter it names
 	 */
-	parallelJobs?: number;
+	arguments?: boolean;
 
 	/**
-	 * Milliseconds an idle thread survives after a loader job. Defaults to `500`.
-	 * @since 5.113.0
+	 * write a function as an arrow where it reads the same
 	 */
-	poolTimeout?: number;
+	arrows?: boolean;
+
+	/**
+	 * write `true` and `false` as `1` and `0`
+	 */
+	booleans_as_integers?: boolean;
+
+	/**
+	 * simplify expressions read as booleans
+	 */
+	booleans?: boolean;
+
+	/**
+	 * fold a variable used once into its use
+	 */
+	collapse_vars?: boolean;
+
+	/**
+	 * shorten comparisons
+	 */
+	comparisons?: boolean;
+
+	/**
+	 * whether the options left out are on
+	 */
+	defaults?: boolean;
+
+	/**
+	 * drop redundant directives
+	 */
+	directives?: boolean;
+
+	/**
+	 * treat built-in calls as side-effect free
+	 */
+	builtins_pure?: boolean;
+
+	/**
+	 * fold constant expressions
+	 */
+	evaluate?: boolean;
+
+	/**
+	 * keep the completion value of the last statement
+	 */
+	expression?: boolean;
+
+	/**
+	 * hoist function declarations
+	 */
+	hoist_funs?: boolean;
+
+	/**
+	 * hoist properties of a constant object into variables
+	 */
+	hoist_props?: boolean;
+
+	/**
+	 * hoist `var` declarations
+	 */
+	hoist_vars?: boolean;
+
+	/**
+	 * shorten `if` and `return` together
+	 */
+	if_return?: boolean;
+
+	/**
+	 * move a constant to the left of a comparison
+	 */
+	lhs_constants?: boolean;
+
+	/**
+	 * shorten loops whose condition is constant
+	 */
+	loops?: boolean;
+
+	/**
+	 * how many times the compressor runs
+	 */
+	passes?: number;
+
+	/**
+	 * write a computed member with a constant key as a dot member
+	 */
+	properties?: boolean;
+
+	/**
+	 * treat `new` of a built-in as side-effect free
+	 */
+	pure_new?: boolean;
+
+	/**
+	 * inline a function used once
+	 */
+	reduce_funcs?: boolean;
+
+	/**
+	 * inline a variable assigned a constant
+	 */
+	reduce_vars?: boolean;
+
+	/**
+	 * join statements into sequences, at most this many
+	 */
+	sequences?: number | boolean;
+
+	/**
+	 * drop duplicate and unreachable `switch` branches
+	 */
+	switches?: boolean;
+
+	/**
+	 * shorten `typeof` comparisons with `"undefined"`
+	 */
+	typeofs?: boolean;
+
+	/**
+	 * write a function as an arrow even where `this` may differ
+	 */
+	unsafe_arrows?: boolean;
+
+	/**
+	 * reverse comparisons that may read differently for `NaN`
+	 */
+	unsafe_comps?: boolean;
+
+	/**
+	 * compress `Function` calls with constant arguments
+	 */
+	unsafe_Function?: boolean;
+
+	/**
+	 * fold arithmetic that may round differently
+	 */
+	unsafe_math?: boolean;
+
+	/**
+	 * write a method as a shorthand even where it is called as a constructor
+	 */
+	unsafe_methods?: boolean;
+
+	/**
+	 * shorten built-in prototype reads
+	 */
+	unsafe_proto?: boolean;
+
+	/**
+	 * fold regular expressions held by a constant
+	 */
+	unsafe_regexp?: boolean;
+
+	/**
+	 * read `undefined` from a variable
+	 */
+	unsafe_undefined?: boolean;
+}
+
+/**
+ * terser's names for `mangle.properties` options webpack spells in camelCase,
+ * each read as its camelCase name so that terser's options work unchanged.
+ */
+declare interface TerserPropertyAliases {
+	/**
+	 * terser's name for `keepQuoted`
+	 */
+	keep_quoted?: boolean | "strict";
+
+	/**
+	 * terser's name for `nthIdentifier`
+	 */
+	nth_identifier?: IdentifierSource;
+
+	/**
+	 * terser's name for `onlyAnnotated`
+	 */
+	only_annotated?: boolean;
+
+	/**
+	 * terser's name for `onlyCache`
+	 */
+	only_cache?: boolean;
 }
 
 /**
@@ -35883,13 +36870,7 @@ declare interface ThreadsLoadersOptions {
  */
 declare interface ThreadsOptions {
 	/**
-	 * Options for running loaders on the worker threads.
-	 * @since 5.113.0
-	 */
-	loaders?: ThreadsLoadersOptions;
-
-	/**
-	 * Number of worker threads. Defaults to one less than the number of CPUs; `0` runs the work on the main thread.
+	 * Number of worker threads, at most one less than the number of CPUs, which is also the default; `0` runs the work on the main thread.
 	 * @since 5.113.0
 	 */
 	max?: number;
@@ -35913,13 +36894,13 @@ declare class TokContext {
 		token: string,
 		isExpr: boolean,
 		preserveSpace?: boolean,
-		override?: (parser?: any) => void,
+		override?: (parser: JavascriptTokenizer) => void,
 		generator?: boolean
 	);
 	token: string;
 	isExpr: boolean;
 	preserveSpace: boolean;
-	override?: (parser?: any) => void;
+	override?: (parser: JavascriptTokenizer) => void;
 	generator: boolean;
 }
 
@@ -35930,7 +36911,7 @@ declare interface TokContextLike {
 	token: string;
 	isExpr: boolean;
 	preserveSpace?: boolean;
-	override?: (parser: SyntaxParser) => void;
+	override?: (parser: JavascriptTokenizer) => void;
 	generator?: boolean;
 }
 
@@ -35938,7 +36919,7 @@ declare interface TokContextLike {
  * A token as `options.onToken` receives one.
  */
 declare class Token {
-	constructor(p: SyntaxParser);
+	constructor(p: JavascriptTokenizer);
 	type: TokenType;
 	value: any;
 	start: number;
@@ -35955,107 +36936,6 @@ declare interface TokenRead {
 	value: any;
 	start: number;
 	end: number;
-}
-
-/**
- * Position-based view over the lexer - webpack's stand-in for the spec's
- * "normalize into a token stream" (CSS Syntax §9). It unifies the lexer and the
- * stream in one class: the `readToken` primitive lexes one token (the CSS
- * tokenizer), and the spec token-stream operations `next` / `consume` /
- * `discard` / `mark` / `restoreMark` / `discardMark` drive it from a byte
- * cursor. `parse*` entry points wrap a source string in one of these and every
- * `consume*` algorithm reads tokens from it.
- * No token buffer is kept: the cursor is a byte offset and the only state is
- * the next token (lazily tokenized once and cached until consumed). The
- * declaration-vs-qualified-rule backtracking in `consumeABlocksContents`
- * rewinds by `mark`ing / `restoreMark`ing that byte offset, which simply
- * re-tokenizes the rewound span - comment tokens are filtered here and fire
- * `onComment` once each, tracked by a monotonic high-water mark so a
- * re-tokenized span never re-fires them.
- * `SourceProcessor` is handed this class (not an instance) and threads it to
- * the grammar, so a different language can drive the same visitor machinery by
- * swapping the tokenizer - the per-token `readToken` primitive - for its own.
- */
-declare class TokenStream {
-	constructor(
-		input: string,
-		pos?: number,
-		locConverter?: LocConverter,
-		onComment?: (input: string, start: number, end: number) => number
-	);
-	input: string;
-	locConverter: LocConverter;
-
-	/**
-	 * The next token (CSS Syntax §3 "next token") - the upcoming token without
-	 * consuming it; the `<eof-token>` once the source is exhausted. This is the
-	 * token the consume algorithms dispatch on (the spec's "process"). Tokenized
-	 * from `_pos` on first use and cached until consumed; comment tokens are
-	 * skipped here, firing `onComment` once each.
-	 */
-	next(): MutableToken;
-
-	/**
-	 * Consume a token (CSS Syntax §3 "consume a token") - return the next token
-	 * and advance the cursor past it. The returned token is valid until the next
-	 * `next` re-tokenizes (the reused instance is not cleared by advancing).
-	 */
-	consume(): MutableToken;
-
-	/**
-	 * Discard a token (CSS Syntax §3 "discard a token") - advance the cursor past
-	 * the next token without returning it.
-	 */
-	discard(): void;
-
-	/**
-	 * Advance past the already-peeked next token, skipping the redundant `next()`
-	 * re-check `consume` / `discard` pay. Precondition: the caller has just called
-	 * `next()` (so `_tok` is the cached next token and `_hasNext` is true) and that
-	 * token is not the `<eof-token>` - the hot "peek, decide, advance" sites where
-	 * both always hold. Callers that can't guarantee a non-EOF cached token use
-	 * `consume` / `discard` instead.
-	 */
-	advance(): void;
-
-	/**
-	 * Step over the whitespace the next token would be, without tokenizing it -
-	 * for the sites that discard whitespace tokens. No-op while a token is cached.
-	 */
-	skipWhitespace(): void;
-
-	/**
-	 * Step over the run of selector-prelude leaves a skip-mode parse drops (CSS
-	 * Syntax §5.4.3's "append to prelude", which skip mode does not do), without
-	 * lexing one token each. Only valid where every leaf up to the next
-	 * `BC_PRELUDE_STOP` code point is dropped whatever it is - which in
-	 * `consumeAQualifiedRule` is once the two tokens the `--foo: {`
-	 * disambiguation reads have both been seen. No-op while a token is cached.
-	 */
-	skipPreludeLeaves(): void;
-
-	/**
-	 * Mark (CSS Syntax §3 "mark") - push the current cursor position.
-	 */
-	mark(): void;
-
-	/**
-	 * Restore a mark (CSS Syntax §3 "restore a mark") - pop the last mark and
-	 * rewind the cursor to it. The rewound span is re-tokenized on the next read;
-	 * already-fired comments are not re-fired (`_commentHigh`).
-	 */
-	restoreMark(): void;
-
-	/**
-	 * Rewind the cursor to `pos`, an offset `_pos` held, as `restoreMark` does
-	 * for a mark the caller kept itself.
-	 */
-	rewind(pos: number): void;
-
-	/**
-	 * Discard a mark (CSS Syntax §3 "discard a mark") - pop without rewinding.
-	 */
-	discardMark(): void;
 }
 
 /**
@@ -36112,6 +36992,11 @@ declare interface TokenTable {
 	 * where it starts
 	 */
 	commentStart: (comment: number) => number;
+
+	/**
+	 * where it ends
+	 */
+	commentEnd: (comment: number) => number;
 
 	/**
 	 * whether a line break comes before it
@@ -36284,6 +37169,7 @@ declare interface TreeNames {
 	 */
 	propertyStrings: null | Set<number>;
 }
+type TreeNode<T extends string> = number & { readonly treeNode?: T };
 
 /**
  * Where each node of a `SyntaxTree` starts and ends among its parse's tokens,
@@ -36315,6 +37201,7 @@ declare interface TreeTokens {
 	 */
 	first: number;
 }
+type TreeTypeCode<T extends string> = number & { readonly treeType?: T };
 type TreeValue =
 	| null
 	| string
@@ -36382,12 +37269,8 @@ declare interface TsconfigPathsMap {
 }
 type TupleElement =
 	undefined | null | string | number | bigint | boolean | symbol | object;
-declare class TypeScriptPlugin {
-	constructor();
-	apply(compiler: Compiler): void;
-}
 type TypedNode<TNode, T> = TNode & { readonly __nodeType: T };
-type TypedNodePath<TPath, TNode, P extends NodeParts, T, S = unknown> = Omit<
+type TypedNodePath<TPath, TNode, P extends NodeParts, T, S = undefined> = Omit<
 	TPath,
 	| "flag"
 	| "node"
@@ -36404,37 +37287,37 @@ type TypedNodePath<TPath, TNode, P extends NodeParts, T, S = unknown> = Omit<
 	readonly node: TypedNode<TNode, T>;
 	readonly state: S;
 	within(type: P["types"]): boolean;
-	field<R = TypedNode<TNode, T>, F extends number = number>(
+	field<R extends TNode = TypedNode<TNode, T>, F extends number = number>(
 		i: number,
 		field: F & PartOf<R, P["fields"], P["field"]>,
 		n?: R
 	): TypedNode<TNode, P["items"][F]>;
-	fieldCount<R = TypedNode<TNode, T>>(
+	fieldCount<R extends TNode = TypedNode<TNode, T>>(
 		field: PartOf<R, P["fields"], P["field"]>,
 		n?: R
 	): number;
-	fieldNamed<R = TypedNode<TNode, T>, F extends number = number>(
+	fieldNamed<R extends TNode = TypedNode<TNode, T>, F extends number = number>(
 		field: F & PartOf<R, P["fields"], P["field"]>,
 		name: string,
 		n?: R
 	): TypedNode<TNode, P["items"][F]>;
-	flag<R = TypedNode<TNode, T>>(
+	flag<R extends TNode = TypedNode<TNode, T>>(
 		flag: PartOf<R, P["flags"], P["flag"]>,
 		n?: R
 	): boolean;
-	rangeOf<R = TypedNode<TNode, T>>(
+	rangeOf<R extends TNode = TypedNode<TNode, T>>(
 		part: PartOf<R, P["parts"], P["part"]>,
 		n?: R
 	): null | [number, number];
-	startOf<R = TypedNode<TNode, T>>(
+	startOf<R extends TNode = TypedNode<TNode, T>>(
 		part: PartOf<R, P["parts"], P["part"]>,
 		n?: R
 	): number;
-	endOf<R = TypedNode<TNode, T>>(
+	endOf<R extends TNode = TypedNode<TNode, T>>(
 		part: PartOf<R, P["parts"], P["part"]>,
 		n?: R
 	): number;
-	textOf<R = TypedNode<TNode, T>>(
+	textOf<R extends TNode = TypedNode<TNode, T>>(
 		part: PartOf<R, P["texts"], P["text"]>,
 		n?: R
 	): null | string;
@@ -36463,7 +37346,7 @@ declare interface UnicodePropertyTables {
 declare interface UnsafeCache {
 	[index: string]: undefined | ResolveRequest | ResolveRequest[];
 }
-type UnsafeCacheData = KnownUnsafeCacheData & Record<string, any>;
+type UnsafeCacheData = exports.KnownUnsafeCacheData & Record<string, any>;
 
 /**
  * Specifiers the module declares but never reads, with the presence level to
@@ -36565,7 +37448,7 @@ declare interface UrlHintRule {
 	type?: string;
 }
 type Usage = string | true | TopLevelSymbol;
-type UsageStateType = 0 | 1 | 2 | 3 | 4;
+type UsageStateType = 0 | 1 | 4 | 3 | 2;
 type UsedName = string | false | string[] | InlinedUsedName;
 type Value = string | number | boolean | RegExp;
 type ValueCacheVersion = string | Set<string>;
@@ -36609,7 +37492,7 @@ declare class VariableInfo {
 	 */
 	isTagged(): boolean;
 }
-type VariableInfoFlagsType = 0 | 1 | 2 | 4;
+type VariableInfoFlagsType = 0 | 1 | 4 | 2;
 
 /**
  * A virtual module definition.
@@ -36624,7 +37507,7 @@ declare interface VirtualModule {
 	 * The source function that provides the virtual content.
 	 */
 	source: (
-		loaderContext: LoaderContextNormalModule<Record<string, any>, LoaderData>
+		loaderContext: LoaderContextNormalModule<{ [index: string]: any }>
 	) => string | Buffer | Promise<string | Buffer>;
 
 	/**
@@ -36640,7 +37523,7 @@ declare interface VirtualModule {
 type VirtualModuleContent =
 	| string
 	| ((
-			loaderContext: LoaderContextNormalModule<Record<string, any>, LoaderData>
+			loaderContext: LoaderContextNormalModule<{ [index: string]: any }>
 	  ) => string | Buffer | Promise<string | Buffer>)
 	| VirtualModule;
 declare interface VirtualModules {
@@ -36712,11 +37595,8 @@ type VisitorBucket<TPath> =
 declare interface VisitorFn<TPath> {
 	(path: TPath): void;
 }
-declare interface VisitorMapSourceProcessorObject_1<TPath> {
+declare interface VisitorMap<TPath> {
 	[index: number]: VisitorBucket<TPath>;
-}
-declare interface VisitorMapSourceProcessorObject_2<T> {
-	[index: number]: VisitorBucket<T>;
 }
 type WarningFilterItemTypes =
 	string | RegExp | ((warning: StatsError, warningString: string) => boolean);
@@ -36897,7 +37777,7 @@ declare interface WatcherInfo {
 declare abstract class Watching {
 	startTime: null | number;
 	invalid: boolean;
-	handler: CallbackWebpackFunction_2<Stats, void>;
+	handler: CallbackWebpack<Stats, void>;
 	callbacks: ((err: null | Error, result?: void) => void)[];
 	closed: boolean;
 	suspended: boolean;
@@ -37233,12 +38113,12 @@ declare interface WebpackOptionsNormalized {
 		| "umd2"
 		| "jsonp"
 		| "system"
+		| "asset"
 		| "amd-async"
 		| "promise"
 		| "module-import"
 		| "script"
 		| "node-commonjs"
-		| "asset"
 		| "asset-url"
 		| "css-import"
 		| "css-url";
@@ -37407,12 +38287,12 @@ type WebpackOptionsNormalizedWithDefaults = WebpackOptionsNormalized & {
 		| "umd2"
 		| "jsonp"
 		| "system"
+		| "asset"
 		| "amd-async"
 		| "promise"
 		| "module-import"
 		| "script"
 		| "node-commonjs"
-		| "asset"
 		| "asset-url"
 		| "css-import"
 		| "css-url"
@@ -37428,13 +38308,15 @@ type WebpackOptionsNormalizedWithDefaults = WebpackOptionsNormalized & {
  * tokenizer fast paths, import attributes and import phases (with acorn's
  * `!forNew` guard, unlike the former `acorn-import-phases` package).
  */
-declare class WebpackParser extends SyntaxParser {
+declare class WebpackParser extends JavascriptSyntaxParser {
 	constructor(
 		options: OptionsSyntaxParser & {
 			lazyComments?: CollectedComment[];
 			importPhases?: boolean;
 			moduleFallback?: boolean;
-			syntaxTree?: ColumnarSyntaxTree;
+			syntaxTree?: SyntaxTree;
+			typescript?: boolean;
+			typeRanges?: number[];
 		},
 		input: string,
 		startPos?: number
@@ -37790,15 +38672,13 @@ declare class WebpackParser extends SyntaxParser {
 	static tokenizer(
 		input: string,
 		options?: Partial<OptionsSyntaxParser>
-	): SyntaxParser;
+	): JavascriptSyntaxParser;
 }
 
 /**
  * Plugin instance.
  */
 declare interface WebpackPluginInstance {
-	[index: string]: any;
-
 	/**
 	 * The run point of the plugin, required method.
 	 */
@@ -37836,46 +38716,87 @@ declare interface WithOptions {
  * @since 5.113.0
  * @experimental
  */
-declare abstract class Worker<M extends WorkerModule = WorkerDefaultModule> {
+declare abstract class Worker<
+	M extends Record<string, unknown> = WorkerDefaultModule
+> {
 	/**
 	 * Calls one export of the module.
 	 */
 	run<K extends string>(
 		method: K,
-		...args: Parameters<Extract<M[K], (...args: never[]) => unknown>>
-	): Promise<Awaited<ReturnType<Extract<M[K], (...args: never[]) => unknown>>>>;
+		...args: Parameters<Extract<M[K], (...args: never[]) => void>>
+	): Promise<Awaited<ReturnType<Extract<M[K], (...args: never[]) => void>>>>;
 
 	/**
-	 * Spawns up to `workers` threads and preloads this module in each.
+	 * Calls one export with an explicit task and per-call options.
 	 */
-	warmup(workers?: number): Promise<void>;
-
-	/**
-	 * Releases the shared pool's idle threads. Calls in flight finish; the pool stays usable.
-	 */
-	release(): Promise<void>;
+	run<K extends string>(
+		task: WorkerTask<M, K>,
+		options?: WorkerRunOptions
+	): Promise<Awaited<ReturnType<Extract<M[K], (...args: never[]) => void>>>>;
 }
 
 /**
- * Untyped facade: every method takes and returns `unknown`.
+ * Untyped facade: every method takes and returns cloneable values.
  */
 declare interface WorkerDefaultModule {
-	[index: string]: (...args: unknown[]) => unknown;
+	[index: string]: (
+		...args: CloneableValue[]
+	) =>
+		| undefined
+		| null
+		| string
+		| number
+		| bigint
+		| boolean
+		| RegExp
+		| ArrayBuffer
+		| Error
+		| Date
+		| ArrayBufferView
+		| CloneableValue[]
+		| CloneableObject
+		| Promise<CloneableValue>;
 }
 
 /**
- * Constraint for a worker module: any exports. Only the ones a caller runs
- * need to be functions.
- */
-declare interface WorkerModule {
-	[index: string]: unknown;
-}
-
-/**
- * Options for `compiler.worker()`. No fields are supported yet; future fields reuse the jest-worker or thread-loader name when the purpose matches.
+ * Options for `compiler.worker()`. Fields reuse the jest-worker or thread-loader name when the purpose matches.
  */
 declare interface WorkerOptions {
+	/**
+	 * without `experiments.threads`, run on up to this many threads (at most one less than the CPUs) instead of inline; `0` runs inline. Ignored when `experiments.threads` is set, which configures the threads.
+	 */
+	numWorkers?: number;
+
+	/**
+	 * as in jest-worker: calls that return the same key run on the thread that ran the first of them, while it lives, so state the module keeps between calls (a TypeScript program, a warm cache) is reused; a call returning `null` or `undefined` goes to any thread
+	 */
+	computeWorkerKey?: (
+		method: string,
+		...args: CloneableValue[]
+	) => undefined | null | string;
+}
+
+/**
+ * Per-call options. Reserved for transfer, cancellation and timing controls;
+ * no field is supported yet.
+ */
+declare interface WorkerRunOptions {
 	[index: string]: never;
+}
+declare interface WorkerTask<
+	M extends Record<string, unknown>,
+	K extends string
+> {
+	/**
+	 * name of the export to call
+	 */
+	method: K;
+
+	/**
+	 * arguments
+	 */
+	args: Parameters<Extract<M[K], (...args: never[]) => void>>;
 }
 
 /**
@@ -37970,7 +38891,7 @@ declare interface _functionWebpack {
 	 */
 	(
 		options: Configuration,
-		callback: CallbackWebpackFunction_2<Stats, void>
+		callback: CallbackWebpack<Stats, void>
 	): null | Compiler;
 
 	/**
@@ -37983,7 +38904,7 @@ declare interface _functionWebpack {
 	 */
 	(
 		options: MultiConfiguration,
-		callback: CallbackWebpackFunction_2<MultiStats, void>
+		callback: CallbackWebpack<MultiStats, void>
 	): null | MultiCompiler;
 
 	/**
@@ -38001,12 +38922,12 @@ declare interface chunkModuleHashMap {
 }
 declare function exports(
 	options: Configuration,
-	callback: CallbackWebpackFunction_2<Stats, void>
+	callback: CallbackWebpack<Stats, void>
 ): null | Compiler;
 declare function exports(options: Configuration): Compiler;
 declare function exports(
 	options: MultiConfiguration,
-	callback: CallbackWebpackFunction_2<MultiStats, void>
+	callback: CallbackWebpack<MultiStats, void>
 ): null | MultiCompiler;
 declare function exports(options: MultiConfiguration): MultiCompiler;
 declare namespace exports {
@@ -38017,7 +38938,10 @@ declare namespace exports {
 		/**
 		 * the AST webpack should parse instead of the source
 		 */
-		webpackAST?: PreparsedAst;
+		webpackAST?:
+			| JsonObjectFs
+			| JsonValueFs[]
+			| { type: "Program"; comments?: CommentJavascriptParser[] };
 	}
 
 	/**
@@ -38099,6 +39023,11 @@ declare namespace exports {
 		 * what each class or id name of a CSS module becomes, for an HTML page that names them
 		 */
 		cssLocals: Map<string, string>;
+
+		/**
+		 * the stand-in for marker text an HTML module spells itself, put back once its page resolves the markers
+		 */
+		htmlMarkerText: string;
 
 		/**
 		 * the name each import binding prints as, for source map scopes
@@ -38203,6 +39132,27 @@ declare namespace exports {
 	}
 
 	/**
+	 * Defines the build info properties specific to asset modules.
+	 * A plugin types its own fields by declaration merging: `declare module "webpack" { interface KnownAssetModuleBuildInfo { myField?: MyType } }`.
+	 */
+	export interface KnownAssetModuleBuildInfo {
+		/**
+		 * whether the asset is inlined as a data url
+		 */
+		dataUrl?: boolean;
+		filename?: string;
+		assetInfo?: AssetInfo;
+		fullContentHash?: string;
+
+		/**
+		 * the resource this asset is named after, when
+		 * something re-encoded it. Unlike `matchResource` this is serialized, so a
+		 * rename set while building survives the persistent cache
+		 */
+		assetResource?: string;
+	}
+
+	/**
 	 * Defines the build info properties common to all module types.
 	 * Module type specific properties live in the `Known*BuildInfo` typedef of the dedicated module class.
 	 * A plugin types its own fields by declaration merging: `declare module "webpack" { interface KnownBuildInfo { myField?: MyType } }`.
@@ -38244,6 +39194,11 @@ declare namespace exports {
 		usesTopLevelAwaitForOf?: boolean;
 
 		/**
+		 * module keeps an `import.meta` access as written, which only parses in a module
+		 */
+		nativeImportMeta?: boolean;
+
+		/**
 		 * what the build recorded for stats and the performance hints to report
 		 */
 		diagnostics?: BuildDiagnostics;
@@ -38264,6 +39219,232 @@ declare namespace exports {
 		 * true when the module keeps its own id after concatenation into another module, so id assignment and hot module replacement records still track it
 		 */
 		needIdInConcatenation?: boolean;
+	}
+
+	/**
+	 * Defines the build info properties specific to concatenated modules.
+	 * A plugin types its own fields by declaration merging: `declare module "webpack" { interface KnownConcatenatedModuleBuildInfo { myField?: MyType } }`.
+	 */
+	export interface KnownConcatenatedModuleBuildInfo {
+		fileDependencies?: LazySet<string>;
+		contextDependencies?: LazySet<string>;
+		missingDependencies?: LazySet<string>;
+
+		/**
+		 * collected from the inner modules
+		 */
+		needCreateRequire?: boolean;
+
+		/**
+		 * taken over from the root module
+		 */
+		inlineExports?: boolean;
+	}
+
+	/**
+	 * Defines the build info properties specific to context modules.
+	 * A plugin types its own fields by declaration merging: `declare module "webpack" { interface KnownContextModuleBuildInfo { myField?: MyType } }`.
+	 */
+	export interface KnownContextModuleBuildInfo {
+		snapshot?: null | Snapshot;
+	}
+
+	/**
+	 * Defines the known create stats options context type used by this module.
+	 * A plugin types its own fields by declaration merging: `declare module "webpack" { interface KnownCreateStatsOptionsContext { myField?: MyType } }`.
+	 */
+	export interface KnownCreateStatsOptionsContext {
+		forToString?: boolean;
+	}
+
+	/**
+	 * Defines the build info properties specific to css modules.
+	 * A plugin types its own fields by declaration merging: `declare module "webpack" { interface KnownCssModuleBuildInfo { myField?: MyType } }`.
+	 */
+	export interface KnownCssModuleBuildInfo {
+		cssData?: CssData;
+
+		/**
+		 * charset at-rule
+		 */
+		charset?: string;
+
+		/**
+		 * the source ends inside a comment, string or block
+		 */
+		openAtEnd?: true;
+	}
+
+	/**
+	 * Defines the build meta properties specific to css modules.
+	 * A plugin types its own fields by declaration merging: `declare module "webpack" { interface KnownCssModuleBuildMeta { myField?: MyType } }`.
+	 */
+	export interface KnownCssModuleBuildMeta {
+		isCssModule?: boolean;
+	}
+
+	/**
+	 * Defines the build info properties specific to external modules.
+	 * A plugin types its own fields by declaration merging: `declare module "webpack" { interface KnownExternalModuleBuildInfo { myField?: MyType } }`.
+	 */
+	export interface KnownExternalModuleBuildInfo {
+		/**
+		 * true when emitting an ESM external (`output.module`)
+		 */
+		javascriptModule?: boolean;
+
+		/**
+		 * true when a node core module is read through `process.getBuiltinModule()`
+		 */
+		builtinGetter?: boolean;
+	}
+
+	/**
+	 * The manifest a runtime downloads first in a hot update, sent as JSON; every download handler
+	 * gets it whole, so a plugin adds a field here for its own handler.
+	 * A plugin types its own fields by declaration merging: `declare module "webpack" { interface KnownHotUpdateManifest { myField?: MyType } }`.
+	 */
+	export interface KnownHotUpdateManifest {
+		/**
+		 * the chunks the update changes
+		 */
+		c: ChunkId[];
+
+		/**
+		 * the chunks the update removes
+		 */
+		r: ChunkId[];
+
+		/**
+		 * the modules the update removes
+		 */
+		m: ModuleId[];
+
+		/**
+		 * the chunks the client must load so a module whose only loaded chunk left a runtime keeps an installed owner
+		 */
+		f?: ChunkId[];
+
+		/**
+		 * the unchanged modules the update ships for clients that lack them
+		 */
+		s?: ModuleId[];
+
+		/**
+		 * the CSS chunks the update removes and loads
+		 */
+		css?: HotUpdateCssManifest;
+	}
+
+	/**
+	 * Defines the build info properties specific to html modules.
+	 * A plugin types its own fields by declaration merging: `declare module "webpack" { interface KnownHtmlModuleBuildInfo { myField?: MyType } }`.
+	 */
+	export interface KnownHtmlModuleBuildInfo {
+		/**
+		 * entries collected from the document, grouped by kind
+		 */
+		htmlEntries?: Record<string, HtmlEntryInfo[]>;
+
+		/**
+		 * the page's encoding when not UTF-8, which its emitted file is written in (see `documentEncoding`)
+		 */
+		encoding?: string;
+
+		/**
+		 * `../` per `<base href>` path segment, prepended to the auto-public-path undo path so a relative base doesn't misdirect bundled URLs
+		 */
+		baseUrlPrefix?: string;
+	}
+
+	/**
+	 * Defines the build info properties specific to javascript modules.
+	 * A plugin types its own fields by declaration merging: `declare module "webpack" { interface KnownJavascriptModuleBuildInfo { myField?: MyType } }`.
+	 */
+	export interface KnownJavascriptModuleBuildInfo {
+		/**
+		 * using in CommonJs
+		 */
+		moduleConcatenationBailout?: string;
+
+		/**
+		 * what rules the module out as a concatenation root, while it may still be an inner module
+		 */
+		moduleConcatenationRootBailout?: string;
+
+		/**
+		 * using in APIPlugin
+		 */
+		needCreateRequire?: boolean;
+
+		/**
+		 * module reassigns `__webpack_public_path__` at runtime, using in APIPlugin
+		 */
+		usingPublicPathOverride?: boolean;
+
+		/**
+		 * names of locally declared functions known to be free of side effects
+		 */
+		pureFunctions?: Set<string>;
+
+		/**
+		 * whether this module was parsed with `optimization.inlineExports` enabled (gates inlining of its exports)
+		 */
+		inlineExports?: boolean;
+
+		/**
+		 * what a TypeScript module's parse skipped, as the syntax parser's `typeRanges`, which its generated code blanks
+		 */
+		typeScriptRanges?: number[];
+	}
+
+	/**
+	 * Defines the build meta properties specific to javascript modules.
+	 * A plugin types its own fields by declaration merging: `declare module "webpack" { interface KnownJavascriptModuleBuildMeta { myField?: MyType } }`.
+	 */
+	export interface KnownJavascriptModuleBuildMeta {
+		strictHarmonyModule?: boolean;
+		treatAsCommonJs?: boolean;
+	}
+
+	/**
+	 * Defines the known javascript parser state type used by this module.
+	 * The `harmony*` properties forward to their `esm*` namesake.
+	 * A plugin types its own fields by declaration merging: `declare module "webpack" { interface KnownJavascriptParserState { myField?: MyType } }`.
+	 */
+	export interface KnownJavascriptParserState {
+		esmNamedExports?: Set<string>;
+		esmStarExports?: ESMStarExportsList;
+		lastESMImportOrder?: number;
+		localModules?: LocalModule[];
+
+		/**
+		 * deprecated, use `esmNamedExports`
+		 */
+		harmonyNamedExports?: Set<string>;
+
+		/**
+		 * deprecated, use `esmStarExports`
+		 */
+		harmonyStarExports?: ESMStarExportsList;
+
+		/**
+		 * deprecated, use `lastESMImportOrder`
+		 */
+		lastHarmonyImportOrder?: number;
+
+		/**
+		 * the guard frames of the branches being walked, innermost last
+		 */
+		guardStack?: GuardFrame[];
+	}
+
+	/**
+	 * Defines the build info properties specific to json modules.
+	 * A plugin types its own fields by declaration merging: `declare module "webpack" { interface KnownJsonModuleBuildInfo { myField?: MyType } }`.
+	 */
+	export interface KnownJsonModuleBuildInfo {
+		jsonData?: JsonData;
 	}
 
 	/**
@@ -38288,6 +39469,36 @@ declare namespace exports {
 		 * module-level names a module keeps declared and mirrors to the chunk's scope on each write
 		 */
 		liveSetters?: Map<string, LiveBinding>;
+
+		/**
+		 * where a module linked across chunks is hoisted (see `optimization.concatenateModules.crossChunkImports`)
+		 */
+		linkedBinding?: LinkedBinding;
+
+		/**
+		 * the module is rendered at its chunk's top level with native exports instead of in the registry
+		 */
+		linkedScope?: boolean;
+	}
+
+	/**
+	 * Defines the build info properties of normal modules (filesystem-backed, loader-processed).
+	 * A plugin types its own fields by declaration merging: `declare module "webpack" { interface KnownNormalModuleBuildInfo { myField?: MyType } }`.
+	 */
+	export interface KnownNormalModuleBuildInfo {
+		parsed?: boolean;
+		hash?: string;
+		fileDependencies?: LazySet<string>;
+		contextDependencies?: LazySet<string>;
+		missingDependencies?: LazySet<string>;
+		buildDependencies?: LazySet<string>;
+		valueDependencies?: Map<string, ValueCacheVersion>;
+		snapshot?: null | Snapshot;
+
+		/**
+		 * using in HttpUriPlugin
+		 */
+		resourceIntegrity?: string;
 	}
 
 	/**
@@ -38339,6 +39550,17 @@ declare namespace exports {
 	}
 
 	/**
+	 * The fields of every parser's state, besides the module it parses.
+	 * A plugin types its own fields by declaration merging: `declare module "webpack" { interface KnownParserState { myField?: MyType } }`.
+	 */
+	export interface KnownParserState {
+		source: string | Buffer;
+		current: NormalModule;
+		compilation: Compilation;
+		options: WebpackOptionsNormalizedWithDefaults;
+	}
+
+	/**
 	 * Defines the known records type used by this module.
 	 * A plugin types its own fields by declaration merging: `declare module "webpack" { interface KnownRecords { myField?: MyType } }`.
 	 */
@@ -38348,6 +39570,7 @@ declare namespace exports {
 		modules?: RecordsModules;
 		hash?: string;
 		hotIndex?: number;
+		hotContentHash?: string;
 		fullHashChunkModuleHashes?: FullHashChunkModuleHashes;
 		chunkModuleHashes?: ChunkModuleHashes;
 		chunkHashes?: ChunkHashes;
@@ -38523,6 +39746,22 @@ declare namespace exports {
 		runtime: RuntimeSpec;
 		cachedGetErrors: (compilation: Compilation) => Error[];
 		cachedGetWarnings: (compilation: Compilation) => Error[];
+	}
+
+	/**
+	 * The fields of a group that a `groupResults` tap creates for an array path without a `StatsFactoryGroupKeys` entry, besides the `children` it lists.
+	 * A plugin types its own fields by declaration merging: `declare module "webpack" { interface KnownStatsGroup { myField?: MyType } }`.
+	 */
+	export interface KnownStatsGroup {
+		/**
+		 * what kind of group it is
+		 */
+		type?: string;
+
+		/**
+		 * how many items it hides instead of listing them
+		 */
+		filteredChildren?: number;
 	}
 
 	/**
@@ -38714,6 +39953,134 @@ declare namespace exports {
 		additionalIntegration: number;
 		factory: number;
 		dependencies: number;
+	}
+
+	/**
+	 * Defines the build meta properties specific to sync wasm modules.
+	 * A plugin types its own fields by declaration merging: `declare module "webpack" { interface KnownSyncWasmModuleBuildMeta { myField?: MyType } }`.
+	 */
+	export interface KnownSyncWasmModuleBuildMeta {
+		jsIncompatibleExports?: Record<string, string>;
+	}
+
+	/**
+	 * Defines the known unsafe cache data type used by this module.
+	 * A plugin types its own fields by declaration merging: `declare module "webpack" { interface KnownUnsafeCacheData { myField?: MyType } }`.
+	 */
+	export interface KnownUnsafeCacheData {
+		/**
+		 * factory meta
+		 */
+		factoryMeta?: FactoryMeta;
+
+		/**
+		 * resolve options
+		 */
+		resolveOptions?: ResolveOptionsWebpackOptions;
+		parserOptions?:
+			| AssetParserOptions
+			| EmptyParserOptions
+			| CssParserOptions
+			| CssModuleParserOptions
+			| JavascriptParserOptions
+			| JsonParserOptions
+			| { [index: string]: any };
+		generatorOptions?:
+			| AssetGeneratorOptions
+			| EmptyGeneratorOptions
+			| CssGeneratorOptions
+			| CssModuleGeneratorOptions
+			| HtmlGeneratorOptions
+			| JsonGeneratorOptions
+			| { [index: string]: any };
+	}
+
+	/**
+	 * The parser and generator of each module type, with the options each is created from: `[parser, parser options, generator, generator options]`.
+	 * A plugin types its own module type by declaration merging: `declare module "webpack" { interface ParsersAndGeneratorsByModuleType { "my-type": [MyParser, MyParserOptions, MyGenerator, MyGeneratorOptions] } }`.
+	 */
+	export interface ParsersAndGeneratorsByModuleType {
+		"javascript/auto": [
+			JavascriptParser,
+			JavascriptParserOptions,
+			JavascriptGenerator,
+			EmptyGeneratorOptions
+		];
+		"javascript/dynamic": [
+			JavascriptParser,
+			JavascriptParserOptions,
+			JavascriptGenerator,
+			EmptyGeneratorOptions
+		];
+		"javascript/esm": [
+			JavascriptParser,
+			JavascriptParserOptions,
+			JavascriptGenerator,
+			EmptyGeneratorOptions
+		];
+		json: [JsonParser, JsonParserOptions, JsonGenerator, JsonGeneratorOptions];
+		asset: [
+			AssetParser,
+			AssetParserOptions,
+			AssetGenerator,
+			AssetGeneratorOptions
+		];
+		"asset/inline": [
+			AssetParser,
+			EmptyParserOptions,
+			AssetGenerator,
+			AssetGeneratorOptions
+		];
+		"asset/resource": [
+			AssetParser,
+			EmptyParserOptions,
+			AssetGenerator,
+			AssetGeneratorOptions
+		];
+		"asset/source": [
+			AssetSourceParser,
+			EmptyParserOptions,
+			AssetSourceGenerator,
+			EmptyGeneratorOptions
+		];
+		"asset/bytes": [
+			AssetBytesParser,
+			EmptyParserOptions,
+			AssetBytesGenerator,
+			EmptyGeneratorOptions
+		];
+		"webassembly/async": [
+			AsyncWebAssemblyParser,
+			EmptyParserOptions,
+			Generator,
+			EmptyGeneratorOptions
+		];
+		"webassembly/sync": [
+			WebAssemblyParser,
+			EmptyParserOptions,
+			Generator,
+			EmptyGeneratorOptions
+		];
+		css: [CssParser, CssParserOptions, CssGenerator, CssGeneratorOptions];
+		"css/auto": [
+			CssParser,
+			CssModuleParserOptions,
+			CssGenerator,
+			CssModuleGeneratorOptions
+		];
+		"css/module": [
+			CssParser,
+			CssModuleParserOptions,
+			CssGenerator,
+			CssModuleGeneratorOptions
+		];
+		"css/global": [
+			CssParser,
+			CssModuleParserOptions,
+			CssGenerator,
+			CssModuleGeneratorOptions
+		];
+		html: [HtmlParser, EmptyParserOptions, HtmlGenerator, HtmlGeneratorOptions];
 	}
 
 	/**
@@ -38992,7 +40359,9 @@ declare namespace exports {
 			__2: {
 				requestShortener: RequestShortener;
 				chunkGraph: ChunkGraph;
-				hashFunction?: string | typeof Hash;
+				hashFunction: HashFunction;
+				hashDigest?: string;
+				hashSalt?: string;
 			}
 		) => string;
 		export let replaceDuplicates: <T>(
@@ -39057,16 +40426,16 @@ declare namespace exports {
 		export let getWorkletBootstrap: "__webpack_require__.wb";
 		export let global: "__webpack_require__.g";
 		/** esm module decorator @deprecated use `esmModuleDecorator` - TODO in the next major release: remove */ export let harmonyModuleDecorator: "__webpack_require__.hmd";
-		export let hasCssModules: "has css modules";
-		export let hasServerRenderedStylesheets: "has server rendered stylesheets";
-		export let hasFetchPriority: "has fetch priority";
 		export let hasChunkPriority: "has chunk priority";
+		export let hasCssModules: "has css modules";
+		export let hasFetchPriority: "has fetch priority";
 		export let hasOwnProperty: "__webpack_require__.o";
 		export let hasSealedDeferredNamespace: "has sealed deferred namespace";
+		export let hasServerRenderedStylesheets: "has server rendered stylesheets";
 		export let hasSynthesizedDeferredNamespace: "has synthesized deferred namespace";
+		export let hmrCheckChunkVersions: "__webpack_require__.hmrK";
 		export let hmrChunkGroups: "__webpack_require__.hmrG";
 		export let hmrChunkVersions: "__webpack_require__.hmrV";
-		export let hmrCheckChunkVersions: "__webpack_require__.hmrK";
 		export let hmrDownloadManifest: "__webpack_require__.hmrM";
 		export let hmrDownloadUpdateHandlers: "__webpack_require__.hmrC";
 		export let hmrInvalidateModuleHandlers: "__webpack_require__.hmrI";
@@ -39171,14 +40540,14 @@ declare namespace exports {
 	}
 	export namespace javascript {
 		export namespace ChunkHelpers {
+			export let createChunkHashHandler: (
+				name: string
+			) => (chunk: Chunk, hash: Hash, __2: ChunkHashContext) => void;
 			export let getAllChunks: (
 				entrypoint: Entrypoint,
 				excludedChunk1?: null | Chunk,
 				excludedChunk2?: null | Chunk
 			) => Set<Chunk>;
-			export let createChunkHashHandler: (
-				name: string
-			) => (chunk: Chunk, hash: Hash, __2: ChunkHashContext) => void;
 			export let getChunkInfo: (
 				chunk: Chunk,
 				chunkGraph: ChunkGraph
@@ -39187,14 +40556,34 @@ declare namespace exports {
 				runtimeChunk: null | Chunk;
 			};
 		}
+		export function jsMinify(
+			input: { [index: string]: string | Buffer },
+			sourceMap?: Partial<RawSourceMap>,
+			minimizerOptions?: MinifyOptions & {
+				as?: "module" | "commonjs" | "script" | "event-handler";
+			},
+			extractComments?:
+				| string
+				| boolean
+				| RegExp
+				| ((node: number, comment: CommentToken) => boolean)
+				| {
+						condition?:
+							| string
+							| boolean
+							| RegExp
+							| ((node: number, comment: CommentToken) => boolean);
+				  }
+		): Promise<{ code: string; map?: SourceMap; extractedComments?: string[] }>;
+		export namespace jsMinify {
+			export let supportsWorkerThreads: () => boolean;
+			export let getMinimizerVersion: () => string;
+			export let getTypes: () => string[];
+			export let filter: (name: string) => boolean;
+		}
 		export namespace syntax {
 			/** exposed as `webpack.javascript.syntax.parser`; unstable API @experimental */ export namespace parser {
-				export let BIND_FUNCTION: 3;
-				export let BIND_LEXICAL: 2;
-				export let BIND_NONE: 0;
-				export let BIND_OUTSIDE: 5;
-				export let BIND_SIMPLE_CATCH: 4;
-				export let BIND_VAR: 1;
+				export let A: JavascriptSyntaxPath;
 				export let Field: Readonly<{
 					object: 1;
 					property: 2;
@@ -39253,123 +40642,6 @@ declare namespace exports {
 					tail: 1024;
 					await: 2048;
 				}>;
-				export let SCOPE_ARROW: 16;
-				export let SCOPE_ASYNC: 4;
-				export let SCOPE_CLASS_FIELD_INIT: 512;
-				export let SCOPE_CLASS_STATIC_BLOCK: 256;
-				export let SCOPE_DIRECT_SUPER: 128;
-				export let SCOPE_FUNCTION: 2;
-				export let SCOPE_GENERATOR: 8;
-				export let SCOPE_SIMPLE_CATCH: 32;
-				export let SCOPE_SUPER: 64;
-				export let SCOPE_SWITCH: 1024;
-				export let SCOPE_TOP: 1;
-				export let SCOPE_VAR: number;
-				export let codePointToString: (code: number) => string;
-				export namespace defaultOptions {
-					export let ecmaVersion: null;
-					export let sourceType: string;
-					export let strict: boolean;
-					export let onInsertedSemicolon: null;
-					export let onTrailingComma: null;
-					export let allowReserved: null;
-					export let allowReturnOutsideFunction: boolean;
-					export let allowImportExportEverywhere: boolean;
-					export let allowAwaitOutsideFunction: null;
-					export let allowSuperOutsideMethod: null;
-					export let allowHashBang: boolean;
-					export let checkPrivateFields: boolean;
-					export let locations: boolean;
-					export let onToken: null;
-					export let onTokenRead: null;
-					export let onComment: null;
-					export let ranges: boolean;
-					export let sourceFile: null;
-					export let preserveParens: boolean;
-				}
-				export let getLineInfo: (input: string, offset: number) => Position;
-				export let getOptions: (
-					opts?: null | Partial<OptionsSyntaxParser>
-				) => ResolvedOptionsSyntaxParser;
-				export let isIdentifierChar: (
-					code: number,
-					astral?: boolean
-				) => boolean;
-				export let isIdentifierStart: (
-					code: number,
-					astral?: boolean
-				) => boolean;
-				export let isNewLine: (code: number) => boolean;
-				export let keywordTypes: Record<string, TokenType>;
-				export let lineBreak: RegExp;
-				export let nextLineBreak: (
-					code: string,
-					from: number,
-					end?: number
-				) => number;
-				export let nonASCIIwhitespace: RegExp;
-				export let skipWhiteSpace: RegExp;
-				export let stringToNumber: (
-					str: string,
-					isLegacyOctalNumericLiteral: boolean
-				) => number;
-				export namespace tokContexts {
-					export let b_stat: TokContext;
-					export let b_expr: TokContext;
-					export let b_tmpl: TokContext;
-					export let p_stat: TokContext;
-					export let p_expr: TokContext;
-					export let q_tmpl: TokContext;
-					export let f_stat: TokContext;
-					export let f_expr: TokContext;
-					export let f_expr_gen: TokContext;
-					export let f_gen: TokContext;
-				}
-				export namespace tokTypes {
-					export let num: TokenType;
-					export let regexp: TokenType;
-					export let string: TokenType;
-					export let name: TokenType;
-					export let privateId: TokenType;
-					export let eof: TokenType;
-					export let bracketL: TokenType;
-					export let bracketR: TokenType;
-					export let braceL: TokenType;
-					export let braceR: TokenType;
-					export let parenL: TokenType;
-					export let parenR: TokenType;
-					export let comma: TokenType;
-					export let semi: TokenType;
-					export let colon: TokenType;
-					export let dot: TokenType;
-					export let question: TokenType;
-					export let questionDot: TokenType;
-					export let arrow: TokenType;
-					export let template: TokenType;
-					export let invalidTemplate: TokenType;
-					export let ellipsis: TokenType;
-					export let backQuote: TokenType;
-					export let dollarBraceL: TokenType;
-					export let eq: TokenType;
-					export let assign: TokenType;
-					export let incDec: TokenType;
-					export let prefix: TokenType;
-					export let logicalOR: TokenType;
-					export let logicalAND: TokenType;
-					export let bitwiseOR: TokenType;
-					export let bitwiseXOR: TokenType;
-					export let bitwiseAND: TokenType;
-					export let equality: TokenType;
-					export let relational: TokenType;
-					export let bitShift: TokenType;
-					export let plusMin: TokenType;
-					export let modulo: TokenType;
-					export let star: TokenType;
-					export let slash: TokenType;
-					export let starstar: TokenType;
-					export let coalesce: TokenType;
-				}
-				export let wordsRegexp: (words: string) => RegExp;
 				export let NodeType: Readonly<{
 					Identifier: 1;
 					PrivateIdentifier: 2;
@@ -39453,8 +40725,60 @@ declare namespace exports {
 					sourceType: 5;
 					phase: 6;
 				}>;
+				export let STATEMENT_TYPES_WITHOUT_BINDINGS: Set<string>;
+				export let codePointToString: (code: number) => string;
 				export let collectCjsRequireSpecifiers: (source: string) => Set<string>;
+				export let collectEsmImportSpecifiers: (
+					source: string
+				) => Map<string, boolean>;
+				export namespace defaultOptions {
+					export let ecmaVersion: null;
+					export let sourceType: string;
+					export let strict: boolean;
+					export let onInsertedSemicolon: null;
+					export let onTrailingComma: null;
+					export let allowReserved: null;
+					export let allowReturnOutsideFunction: boolean;
+					export let allowImportExportEverywhere: boolean;
+					export let allowAwaitOutsideFunction: null;
+					export let allowSuperOutsideMethod: null;
+					export let allowHashBang: boolean;
+					export let checkPrivateFields: boolean;
+					export let locations: boolean;
+					export let onToken: null;
+					export let onTokenRead: null;
+					export let onComment: null;
+					export let ranges: boolean;
+					export let sourceFile: null;
+					export let preserveParens: boolean;
+				}
+				export let fromEstreeObject: (
+					program: Program,
+					input: string
+				) => number;
+				export let getLineInfo: (input: string, offset: number) => Position;
+				export let getOptions: (
+					opts?: null | Partial<OptionsSyntaxParser>
+				) => ResolvedOptionsSyntaxParser;
+				export let grammar: (
+					input: string,
+					visitors: CompiledVisitorBucket<JavascriptSyntaxPath>[],
+					writer: undefined | PrintContext<JavascriptSyntaxPath, number>,
+					options: JavascriptProcessOptions,
+					path?: JavascriptSyntaxPath
+				) => void;
 				export let hasOctalEscape: (raw: string) => boolean;
+				export let isIdentifierChar: (
+					code: number,
+					astral?: boolean
+				) => boolean;
+				export let isIdentifierStart: (
+					code: number,
+					astral?: boolean
+				) => boolean;
+				export let isNewLine: (code: number) => boolean;
+				export let isWalkingSyntaxTree: () => boolean;
+				export let keywordTypes: Record<string, TokenType>;
 				export let lazyObjectOfSource: (
 					source: LazySource,
 					node: number
@@ -39534,14 +40858,23 @@ declare namespace exports {
 					| AssignmentPattern
 					| SwitchCase
 					| TemplateElement;
+				export let lineBreak: RegExp;
+				export let nextLineBreak: (
+					code: string,
+					from: number,
+					end?: number
+				) => number;
+				export let nonASCIIwhitespace: RegExp;
 				export let parseProgram: _functionSyntaxParserFunction_1;
-				export let parsedTree: () => null | ColumnarSyntaxTree;
-				export let takeParsedTree: () => null | ColumnarSyntaxTree;
-				export let readParsedTree: (
-					tree: ColumnarSyntaxTree,
-					input: string
-				) => void;
+				export let parsedTree: () => null | SyntaxTree;
+				export let printEarlyIn: (early: Map<number, number>) => void;
+				export let readParsedTree: (tree: SyntaxTree, input: string) => void;
 				export let releaseParserCaches: () => void;
+				export let syntaxTreeOfEstree: (
+					program: NodeEstreeIndex,
+					input: string
+				) => { tree: SyntaxTree; program: number };
+				export let takeParsedTree: () => null | SyntaxTree;
 				export let toEstreeObject: (
 					node: number,
 					options?: EstreeObjectOptions
@@ -39621,68 +40954,87 @@ declare namespace exports {
 					| AssignmentPattern
 					| SwitchCase
 					| TemplateElement;
-				export let fromEstreeObject: (
-					program: Program,
-					input: string
-				) => number;
-				export let STATEMENT_TYPES_WITHOUT_BINDINGS: Set<string>;
-				export let syntaxTreeOfEstree: (
-					program: NodeEstreeIndex,
-					input: string
-				) => { tree: ColumnarSyntaxTree; program: number };
-				export let A: JavascriptSyntaxPath;
-				export let grammar: (
-					input: string,
-					visitors: CompiledVisitorBucket<JavascriptSyntaxPath>[],
-					writer: undefined | PrintContext<JavascriptSyntaxPath, number>,
-					options: JavascriptProcessOptions
-				) => void;
-				export let isWalkingSyntaxTree: () => boolean;
+				export namespace tokContexts {
+					export let bStat: TokContext;
+					export let bExpr: TokContext;
+					export let bTmpl: TokContext;
+					export let pStat: TokContext;
+					export let pExpr: TokContext;
+					export let qTmpl: TokContext;
+					export let fStat: TokContext;
+					export let fExpr: TokContext;
+					export let fExprGen: TokContext;
+					export let fGen: TokContext;
+				}
+				export namespace tokTypes {
+					export let num: TokenType;
+					export let regexp: TokenType;
+					export let string: TokenType;
+					export let name: TokenType;
+					export let privateId: TokenType;
+					export let eof: TokenType;
+					export let bracketL: TokenType;
+					export let bracketR: TokenType;
+					export let braceL: TokenType;
+					export let braceR: TokenType;
+					export let parenL: TokenType;
+					export let parenR: TokenType;
+					export let comma: TokenType;
+					export let semi: TokenType;
+					export let colon: TokenType;
+					export let dot: TokenType;
+					export let question: TokenType;
+					export let questionDot: TokenType;
+					export let arrow: TokenType;
+					export let template: TokenType;
+					export let invalidTemplate: TokenType;
+					export let ellipsis: TokenType;
+					export let backQuote: TokenType;
+					export let dollarBraceL: TokenType;
+					export let eq: TokenType;
+					export let assign: TokenType;
+					export let incDec: TokenType;
+					export let prefix: TokenType;
+					export let logicalOR: TokenType;
+					export let logicalAND: TokenType;
+					export let bitwiseOR: TokenType;
+					export let bitwiseXOR: TokenType;
+					export let bitwiseAND: TokenType;
+					export let equality: TokenType;
+					export let relational: TokenType;
+					export let bitShift: TokenType;
+					export let plusMin: TokenType;
+					export let modulo: TokenType;
+					export let star: TokenType;
+					export let slash: TokenType;
+					export let starstar: TokenType;
+					export let coalesce: TokenType;
+				}
 				export let walkSyntaxTree: (
-					tree: ColumnarSyntaxTree,
+					tree: SyntaxTree,
 					program: number,
 					input: string,
 					visitors: CompiledVisitorBucket<JavascriptSyntaxPath>[],
 					writer?: PrintContext<JavascriptSyntaxPath, number>,
-					inlined?: Uint8Array
+					inlined?: Uint8Array,
+					path?: JavascriptSyntaxPath
 				) => void;
-				export let printEarlyIn: (early: Map<number, number>) => void;
+				export let wordsRegexp: (words: string) => RegExp;
 				export {
-					DestructuringErrors,
-					SyntaxParser as Parser,
-					Position,
-					ParserScope as Scope,
+					LEGACY_ASSERT_ATTRIBUTES,
+					JavascriptSyntaxParser as Parser,
+					ParserPosition,
 					ParserSourceLocation,
+					Position,
+					ScopeLog,
+					SyntaxTree,
 					TokContext,
 					Token,
 					TokenType,
-					LEGACY_ASSERT_ATTRIBUTES,
-					ParserPosition,
-					WebpackParser,
-					ScopeLog,
-					EstreeView
+					WebpackParser
 				};
 			}
 			/** exposed as `webpack.javascript.syntax.printer`; unstable API @experimental */ export namespace printer {
-				export let prepareMinify: (
-					text: string,
-					options: JavascriptProcessOptions
-				) => {
-					tree: ColumnarSyntaxTree;
-					program: number;
-					text: string;
-					options: NodePrintOptions;
-					inlined?: Uint8Array;
-					finish?: () => void;
-				};
-				export let readsMinifyOptions: (
-					options: JavascriptProcessOptions
-				) => boolean;
-				export let printer: (
-					path: JavascriptSyntaxPath,
-					writer: PrintContext<JavascriptSyntaxPath, number>
-				) => string;
-				export let FORMAT_DEFAULTS: any;
 				export let IGNORED_FORMAT_OPTIONS: string[];
 				export let createUnicode: () => {
 					getFullChar: (str: string, pos: number) => string;
@@ -39698,6 +41050,28 @@ declare namespace exports {
 						allowSurrogates?: boolean
 					) => boolean;
 				};
+				export let getNodePrinter: () => (
+					path: JavascriptSyntaxPath,
+					writer: PrintContext<JavascriptSyntaxPath, number>
+				) => string;
+				export let prepareMinify: (
+					text: string,
+					options: JavascriptProcessOptions
+				) => {
+					tree: SyntaxTree;
+					program: number;
+					text: string;
+					options: NodePrintOptions;
+					inlined?: Uint8Array;
+					finish?: () => void;
+				};
+				export let printer: (
+					path: JavascriptSyntaxPath,
+					writer: PrintContext<JavascriptSyntaxPath, number>
+				) => string;
+				export let readsMinifyOptions: (
+					options: JavascriptProcessOptions
+				) => boolean;
 			}
 			/** exposed as `webpack.javascript.syntax.toEstreeObject`; unstable API @experimental */ export const toEstreeObject: (
 				node: number,
@@ -39878,16 +41252,16 @@ declare namespace exports {
 			export let getWorkletBootstrap: "__webpack_require__.wb";
 			export let global: "__webpack_require__.g";
 			/** esm module decorator @deprecated use `esmModuleDecorator` - TODO in the next major release: remove */ export let harmonyModuleDecorator: "__webpack_require__.hmd";
-			export let hasCssModules: "has css modules";
-			export let hasServerRenderedStylesheets: "has server rendered stylesheets";
-			export let hasFetchPriority: "has fetch priority";
 			export let hasChunkPriority: "has chunk priority";
+			export let hasCssModules: "has css modules";
+			export let hasFetchPriority: "has fetch priority";
 			export let hasOwnProperty: "__webpack_require__.o";
 			export let hasSealedDeferredNamespace: "has sealed deferred namespace";
+			export let hasServerRenderedStylesheets: "has server rendered stylesheets";
 			export let hasSynthesizedDeferredNamespace: "has synthesized deferred namespace";
+			export let hmrCheckChunkVersions: "__webpack_require__.hmrK";
 			export let hmrChunkGroups: "__webpack_require__.hmrG";
 			export let hmrChunkVersions: "__webpack_require__.hmrV";
-			export let hmrCheckChunkVersions: "__webpack_require__.hmrK";
 			export let hmrDownloadManifest: "__webpack_require__.hmrM";
 			export let hmrDownloadUpdateHandlers: "__webpack_require__.hmrC";
 			export let hmrInvalidateModuleHandlers: "__webpack_require__.hmrI";
@@ -40064,8 +41438,6 @@ declare namespace exports {
 			/** exposed as `webpack.css.syntax.parser`; unstable API @experimental */ export namespace parser {
 				export let A: CssSyntaxPath;
 				export let DARK_PROPERTY: "--webpack-dark";
-				export let KEYFRAMES_AT_RULE_RE: RegExp;
-				export let LIGHT_PROPERTY: "--webpack-light";
 				export namespace Field {
 					export let prelude: 1;
 					export let value: 2;
@@ -40077,11 +41449,8 @@ declare namespace exports {
 					export let integer: 2;
 					export let id: 4;
 				}
-				export namespace Part {
-					export let name: 1;
-					export let value: 2;
-					export let block: 3;
-				}
+				export let KEYFRAMES_AT_RULE_RE: RegExp;
+				export let LIGHT_PROPERTY: "--webpack-light";
 				export namespace NodeType {
 					export let Ident: 1;
 					export let Function: 2;
@@ -40112,6 +41481,11 @@ declare namespace exports {
 					export let Comment: 27;
 					export let Raw: 28;
 				}
+				export namespace Part {
+					export let name: 1;
+					export let value: 2;
+					export let block: 3;
+				}
 				export namespace TokenType {
 					export let Comment: 1;
 					export let Whitespace: 2;
@@ -40141,12 +41515,10 @@ declare namespace exports {
 					export let EOF: 26;
 				}
 				export let VENDOR_PREFIX: RegExp;
-				export let containsSubstitutionFunction: (text: string) => boolean;
-				export let isDigit: (cc: number) => boolean;
-				export let isHexDigit: (cc: number) => boolean;
-				export let isIdentCodePoint: (cc: number) => boolean;
-				export let isIdentStartCodePoint: (cc: number) => boolean;
-				export let isLetter: (cc: number) => boolean;
+				export let asciiCaseInsensitiveMatch: (
+					s: string,
+					lit: string
+				) => boolean;
 				export let asciiLowercaseName: (s: string) => string;
 				export let buildSkipSet: (nodeTypes: number[]) => Uint8Array;
 				export let consumeExtraNewline: (
@@ -40154,10 +41526,7 @@ declare namespace exports {
 					input: string,
 					pos: number
 				) => number;
-				export let asciiCaseInsensitiveMatch: (
-					s: string,
-					lit: string
-				) => boolean;
+				export let containsSubstitutionFunction: (text: string) => boolean;
 				export let escapeIdentifier: MakeCacheableResult<string> & {
 					bindCache: BindCache<string>;
 				};
@@ -40167,62 +41536,68 @@ declare namespace exports {
 					visitors: CompiledVisitorBucket<CssSyntaxPath>[],
 					writer:
 						undefined | PrintContext<CssSyntaxPath, number, CssPrintOptions>,
-					options: CssProcessOptions
+					options: CssProcessOptions,
+					path?: CssSyntaxPath
 				) => void;
-				export let isDashedIdentifier: (identifier: string) => boolean;
-				export let isSimpleIdentifier: (value: string) => boolean;
 				export let isAsciiWhitespace: (cc: number) => boolean;
+				export let isDashedIdentifier: (identifier: string) => boolean;
+				export let isDigit: (cc: number) => boolean;
+				export let isHexDigit: (cc: number) => boolean;
+				export let isIdentCodePoint: (cc: number) => boolean;
+				export let isIdentStartCodePoint: (cc: number) => boolean;
+				export let isLetter: (cc: number) => boolean;
+				export let isSimpleIdentifier: (value: string) => boolean;
 				export let normalizeUrl: (str: string, isString: boolean) => string;
 				export let parseABlocksContents: (
-					input: string | TokenStream,
+					input: string | CssTokenizer,
 					pos?: number,
 					options?: CssParseOptions
 				) => { decls: number[]; rules: number[] };
 				export let parseACommaSeparatedListOfComponentValues: (
-					input: string | TokenStream,
+					input: string | CssTokenizer,
 					pos?: number,
 					options?: CssParseOptions
 				) => number[][];
 				export let parseAComponentValue: (
-					input: string | TokenStream,
+					input: string | CssTokenizer,
 					pos?: number,
 					options?: CssParseOptions
 				) => undefined | number;
 				export let parseADeclaration: (
-					input: string | TokenStream,
+					input: string | CssTokenizer,
 					pos?: number,
 					options?: CssParseOptions
 				) => undefined | number;
 				export let parseAListOfComponentValues: (
-					input: string | TokenStream,
+					input: string | CssTokenizer,
 					pos?: number,
 					options?: CssParseOptions
 				) => number[];
 				export let parseARule: (
-					input: string | TokenStream,
+					input: string | CssTokenizer,
 					pos?: number,
 					options?: CssParseOptions
 				) => undefined | number;
 				export let parseAStylesheet: (
-					input: string | TokenStream,
+					input: string | CssTokenizer,
 					pos?: number,
 					options?: CssParseOptions
 				) => number;
 				export let parseAStylesheetsContents: (
-					input: string | TokenStream,
+					input: string | CssTokenizer,
 					pos?: number,
 					options?: CssParseOptions
 				) => number[];
 				export let pickTransforms: (
 					options: CssTransformOptions
 				) => undefined | CssTransformOptions;
-				export let rangeEquals: (
+				export let rangeAsciiCaseInsensitiveMatch: (
 					input: string,
 					start: number,
 					end: number,
 					lit: string
 				) => boolean;
-				export let rangeAsciiCaseInsensitiveMatch: (
+				export let rangeEquals: (
 					input: string,
 					start: number,
 					end: number,
@@ -40239,7 +41614,7 @@ declare namespace exports {
 				export let unescapeIdentifier: MakeCacheableResult<string> & {
 					bindCache: BindCache<string>;
 				};
-				export { TokenStream };
+				export { CssSyntaxParser as Parser, CssTokenizer as Tokenizer };
 			}
 			/** exposed as `webpack.css.syntax.printer`; unstable API @experimental */ export namespace printer {
 				export let printer: (
@@ -40265,6 +41640,7 @@ declare namespace exports {
 				HtmlPrintOptions,
 				"renderEmbeddedSource" | "deferEmbeddedSource"
 			> & {
+				as?: "srcdoc";
 				environment?: CssEnvironment;
 				css?: {
 					convertLengthUnits?: boolean;
@@ -40320,34 +41696,17 @@ declare namespace exports {
 		export namespace syntax {
 			/** exposed as `webpack.html.syntax.parser`; unstable API @experimental */ export namespace parser {
 				export let A: HtmlSyntaxPath;
-				export let BLOCK_CONTENTS: "block-contents";
-				export let EMBEDDED_LANGUAGES: string[];
 				export let EMBEDDED_STYLESHEET: "embedded-stylesheet";
-				export let EVENT_HANDLER: "event-handler";
-				export let FOREIGN_ELEMENT: "foreign-element";
 				export let FLAG_FOSTER_REGION: 128;
-				export let JSON_TYPE: "json";
+				export let FOREIGN_ELEMENT: "foreign-element";
 				export namespace Field {
 					export let attributes: 1;
 					export let content: 2;
 				}
-				export let declaredEncoding: (
-					input: string
-				) => undefined | "utf8" | "other";
-				export let declaresUtf8: (input: string) => boolean;
 				export namespace Flag {
 					export let mathml: 1;
 					export let svg: 2;
 					export let selfClosing: 4;
-				}
-				export namespace Part {
-					export let name: 1;
-					export let value: 2;
-					export let content: 3;
-					export let startTag: 4;
-					export let endTag: 5;
-					export let publicId: 6;
-					export let systemId: 7;
 				}
 				export namespace Namespace {
 					export let HTML: 0;
@@ -40365,14 +41724,21 @@ declare namespace exports {
 					export let ProcessingInstruction: 7;
 					export let Attribute: 8;
 				}
+				export namespace Part {
+					export let name: 1;
+					export let value: 2;
+					export let content: 3;
+					export let startTag: 4;
+					export let endTag: 5;
+					export let publicId: 6;
+					export let systemId: 7;
+				}
 				export namespace Quote {
 					export let None: 0;
 					export let Double: 1;
 					export let Single: 2;
 				}
-				export let SVG_TYPE: "svg";
 				export let asciiLowercase: (value: string) => string;
-				export let stripAsciiWhitespace: (value: string) => string;
 				export let baseTag: (
 					base:
 						| string
@@ -40389,6 +41755,11 @@ declare namespace exports {
 				) => string;
 				export let buildHeadTags: (opts: OutputHtmlOptions) => string;
 				export let collapseWhitespaceRuns: (s: string) => string;
+				export let declaredCharset: (input: string) => undefined | string;
+				export let declaredEncoding: (
+					input: string
+				) => undefined | "utf8" | "other";
+				export let declaresUtf8: (input: string) => boolean;
 				export let decodeEntities: _functionSyntaxParserFunction_2;
 				export let decodeXmlAttribute: (value: string) => string;
 				export let decodeXmlEntities: (value: string) => string;
@@ -40405,12 +41776,19 @@ declare namespace exports {
 					visitors: CompiledVisitorBucket<HtmlSyntaxPath>[],
 					writer:
 						undefined | PrintContext<HtmlSyntaxPath, number, HtmlPrintOptions>,
-					options: HtmlProcessOptions
+					options: HtmlProcessOptions,
+					path?: HtmlSyntaxPath
 				) => void;
 				export let isAllAsciiWhitespace: (s: string) => boolean;
 				export let isAsciiAlphanumeric: (cc: number) => boolean;
 				export let isAsciiWhitespace: (cc: number) => boolean;
 				export let isXmlWellFormedText: (raw: string) => boolean;
+				export let keepTemplateOpenersEscaped: (
+					text: string,
+					source: string,
+					isAttribute: boolean,
+					dropsText?: boolean
+				) => string;
 				export let metaTag: (name: string, content: string) => string;
 				export let parseCssUrls: (input: string) => [string, number, number][];
 				export let parseHtml: (
@@ -40427,6 +41805,7 @@ declare namespace exports {
 					options: HtmlTransformOptions
 				) => undefined | HtmlTransformOptions;
 				export let startsWithAsciiWhitespace: (s: string) => boolean;
+				export let stripAsciiWhitespace: (value: string) => string;
 				export let tokenize: (
 					input: string,
 					pos?: number,
@@ -40437,10 +41816,9 @@ declare namespace exports {
 					pos?: number,
 					callbacks?: HtmlTokenCallbacks
 				) => number;
+				export { HtmlSyntaxParser as Parser };
 			}
 			/** exposed as `webpack.html.syntax.printer`; unstable API @experimental */ export namespace printer {
-				export let CLASSIC_SCRIPT: "script";
-				export let MODULE_SCRIPT: "module";
 				export let printer: (
 					path: HtmlSyntaxPath,
 					writer: PrintContext<HtmlSyntaxPath, number, HtmlPrintOptions>
@@ -40461,11 +41839,24 @@ declare namespace exports {
 					unusedSymbols?: string[];
 					pseudoClasses?: { [index: string]: string };
 				} & CssTransformOptions;
+				renderEmbeddedSource?: (
+					source: string,
+					info: { type: string; hostType: string; as?: string }
+				) =>
+					| undefined
+					| string
+					| EmbeddedSourceResult
+					| Promise<undefined | string | EmbeddedSourceResult>;
 			}
-		): Promise<{ code: string; warnings?: string[]; errors?: Error[] }>;
+		): Promise<{
+			code: string;
+			warnings?: (string | Error)[];
+			errors?: (string | Error)[];
+		}>;
 		export namespace xmlMinify {
 			export let supportsWorkerThreads: () => boolean;
 			export let getTypes: () => string[];
+			export let getEmbeddedTypes: () => string[];
 			export let filter: (name: string) => boolean;
 		}
 		export { HtmlModulesPlugin };
@@ -40610,7 +42001,7 @@ declare namespace exports {
 			export let filterRuntime: (
 				runtime: RuntimeSpec,
 				filter: (runtime?: RuntimeSpec) => boolean
-			) => undefined | string | boolean | SortableSet<string>;
+			) => undefined | string | boolean | SortableSet<string, string>;
 			export let forEachRuntime: (
 				runtime: RuntimeSpec,
 				fn: (runtime?: string) => void,
@@ -40634,10 +42025,10 @@ declare namespace exports {
 				runtime: RuntimeSpec
 			) => RuntimeCondition;
 			export let mergeRuntimeConditionNonFalse: (
-				a: undefined | string | true | SortableSet<string>,
-				b: undefined | string | true | SortableSet<string>,
+				a: undefined | string | true | SortableSet<string, string>,
+				b: undefined | string | true | SortableSet<string, string>,
 				runtime: RuntimeSpec
-			) => undefined | string | true | SortableSet<string>;
+			) => undefined | string | true | SortableSet<string, string>;
 			export let mergeRuntimeOwned: (
 				a: RuntimeSpec,
 				b: RuntimeSpec
@@ -40688,9 +42079,9 @@ declare namespace exports {
 			export { MEASURE_START_OPERATION, MEASURE_END_OPERATION };
 		}
 		export const makeSerializable: <
-			T extends { new (...params: never[]): object }
+			C extends SerializableClassConstructor<SerializingInstance>
 		>(
-			Constructor: T,
+			Constructor: C,
 			request: string | (string | [string, null | string])[],
 			name?: null | string
 		) => void;
@@ -40759,6 +42150,7 @@ declare namespace exports {
 			) => undefined | string;
 			export let languageOfMediaType: (mediaType: string) => undefined | string;
 			export let parseDataURI: (uri: string) => null | ParsedDataURI;
+			export let percentDecode: (payload: string) => Buffer;
 			export let readEmbeddedDataURI: (
 				uri: string
 			) => null | { parsed: ParsedDataURI; type: string; payload: string };
@@ -40842,15 +42234,15 @@ declare namespace exports {
 			CompatSource
 		};
 	}
+	export namespace hmr {
+		export { LazyCompilationPlugin };
+	}
 	export namespace experiments {
 		export namespace schemes {
 			export { HttpUriPlugin, VirtualUrlPlugin };
 		}
 		export namespace ids {
 			export { SyncModuleIdsPlugin };
-		}
-		export namespace typescript {
-			export { TypeScriptPlugin };
 		}
 	}
 	export type RuleSetUseFunction = (data: EffectData) =>

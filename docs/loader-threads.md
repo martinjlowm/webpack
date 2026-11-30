@@ -9,13 +9,7 @@ The supported loader API is the subset [thread-loader](https://github.com/webpac
 ```js
 module.exports = {
 	experiments: {
-		threads: {
-			max: 4,
-			loaders: {
-				parallelJobs: 20,
-				poolTimeout: 500
-			}
-		}
+		threads: true
 	},
 	module: {
 		rules: [
@@ -31,9 +25,7 @@ module.exports = {
 
 - `experiments.threads` must be on; otherwise the rule flag is ignored and the chain runs on the main thread.
 - `threads: true` on a matching rule runs the module's whole loader chain in a worker; a later matching rule can override it with `threads: false`.
-- `max` is shared with `compiler.worker`.
-- `loaders.parallelJobs` is how many loader jobs one thread may run at once (minimum `1`); the CPU part still runs one at a time.
-- `loaders.poolTimeout` is how long an idle thread survives after a loader job.
+- Loader jobs run on the same threads as `compiler.worker`, so `experiments.threads.max` limits both.
 
 ## Why the whole chain
 

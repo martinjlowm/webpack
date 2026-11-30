@@ -4,16 +4,18 @@ const fs = require("fs");
 const path = require("path");
 const currentWatchStep = require("../../../helpers/currentWatchStep");
 
+/** @import { Configuration, Compiler } from "../../../../" */
+
 const PLUGIN_NAME = "CleanLeadingSlashAssetsPlugin";
 
-/** @type {import("../../../../").Configuration} */
+/** @type {Configuration} */
 module.exports = {
 	output: {
 		clean: true
 	},
 	plugins: [
 		/**
-		 * @param {import("../../../../").Compiler} compiler compiler
+		 * @param {Compiler} compiler compiler
 		 */
 		(compiler) => {
 			// the emit skips a file whose source it wrote already
@@ -39,10 +41,10 @@ module.exports = {
 				 * @returns {boolean} true when the file is there
 				 */
 				const exists = (file) => fs.existsSync(path.join(outputPath, file));
-				const expected =
-					currentWatchStep.step === "0"
-						? { "x.txt": true, "dir/a.txt": true }
-						: { "x.txt": true, "dir/a.txt": false };
+				const expected = {
+					"x.txt": true,
+					"dir/a.txt": currentWatchStep.step === "0"
+				};
 				for (const [file, present] of Object.entries(expected)) {
 					if (exists(file) !== present) {
 						compilation.errors.push(

@@ -1,5 +1,5 @@
 /*
-	MIT License http://www.opensource.org/licenses/mit-license.php
+	MIT License https://www.opensource.org/licenses/mit-license.php
 	Author Alexander Akait @alexander-akait
 */
 
@@ -46,6 +46,7 @@ const {
 	decodedAttributes,
 	idempotenceRepro,
 	meaningReports,
+	noticeReports,
 	printXml,
 	printerFor,
 	sweepRespellings,
@@ -58,6 +59,7 @@ const {
 	TreeEvents,
 	agreement,
 	agreementInvariant,
+	behaviorSweep,
 	collectFiles,
 	compress,
 	cutsAt,
@@ -80,7 +82,8 @@ const {
 	wantedExpectations
 } = require("./compare-tools-harness");
 
-/** @typedef {import("../lib/html/syntax-parser").HtmlPath} HtmlPath */
+/** @import { HtmlPath } from "../lib/html/syntax-parser.js" */
+/** @import { Tool, TreeReader, Expected } from "./compare-tools-harness.js" */
 
 const ROOT = path.resolve(__dirname, "..");
 const CACHE_NAME = "xml-tool-comparison";
@@ -130,11 +133,11 @@ const INSTALLED_DOCUMENTS = [
 // its own, and a stylesheet in a CDATA section.
 const EDITOR_SVG = `<?xml version="1.0" encoding="utf-8"?>
 <!-- Generator: Adobe Illustrator 27.0.0, SVG Export Plug-In . SVG Version: 6.00 Build 0)  -->
-<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN" "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd" [
+<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN" "https://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd" [
 	<!ENTITY ns_svg "http://www.w3.org/2000/svg">
 	<!ENTITY ns_xlink "http://www.w3.org/1999/xlink">
-	<!ENTITY ns_extend "http://ns.adobe.com/Extensibility/1.0/">
-	<!ENTITY ns_ai "http://ns.adobe.com/AdobeIllustrator/10.0/">
+	<!ENTITY ns_extend "https://ns.adobe.com/Extensibility/1.0/">
+	<!ENTITY ns_ai "https://ns.adobe.com/AdobeIllustrator/10.0/">
 	<!ENTITY st0 "fill:#FFFFFF;stroke:#000000;stroke-miterlimit:10;">
 ]>
 <svg version="1.1" id="Layer_1" xmlns="&ns_svg;" xmlns:xlink="&ns_xlink;" xmlns:i="&ns_ai;"
@@ -285,7 +288,7 @@ const fixtures = async () => {
 
 // Each entry builds its callable on demand, so the measuring worker loads only
 // the one tool it measures — anything else would land in that tool's peak RSS.
-/** @type {import("./compare-tools-harness").Tool[]} */
+/** @type {Tool[]} */
 const TOOLS = [
 	{
 		name: "webpack",
@@ -452,7 +455,7 @@ const TOOLS = [
 	},
 	...[false, true].map(
 		(collapseWhitespace) =>
-			/** @type {import("./compare-tools-harness").Tool} */ ({
+			/** @type {Tool} */ ({
 				name: collapseWhitespace
 					? "webpack (SVG whitespace cleanup)"
 					: "webpack (SVG attribute cleanup)",
@@ -654,7 +657,7 @@ const wantedPreset = filterFrom("PRESET");
  * Select tools for the document's root vocabulary, skipping SVG optimizers for other XML.
  * @param {string} stage comparison stage
  * @param {string} xml input document
- * @returns {import("./compare-tools-harness").Tool[]} the eligible tools
+ * @returns {Tool[]} the eligible tools
  */
 const toolsFor = (stage, xml) => {
 	/** @type {string | undefined} */
@@ -1003,9 +1006,9 @@ const htmlparser2Tree = (xml) => {
 	return events;
 };
 
-/** @type {Map<string, import("./compare-tools-harness").TreeReader>} */
+/** @type {Map<string, TreeReader>} */
 const TREE_READERS = new Map(
-	/** @type {[string, import("./compare-tools-harness").TreeReader][]} */ ([
+	/** @type {[string, TreeReader][]} */ ([
 		["webpack", webpackTree],
 		["@xmldom/xmldom", xmldomTree],
 		[REFERENCE_PARSER, parseXmlTree],
@@ -1057,7 +1060,7 @@ const invariantFixtures = () => {
 /**
  * What the sweep reports that the printer owes nothing for, each with the
  * reason. None today: an entry is added with its reason or not at all.
- * @type {readonly import("./compare-tools-harness").Expected[]}
+ * @type {readonly Expected[]}
  */
 const EXPECTED = [];
 
@@ -1067,9 +1070,9 @@ const EXPECTED = [];
  * reference where the corpus brought it.
  * @param {(text: string) => void} write receives the report
  * @param {EXPECTED_ANY=} parseXml the reference's `parseXml`, when installed
- * @returns {number} how many distinct findings it named
+ * @returns {Promise<number>} how many distinct findings it named
  */
-const invariants = (write, parseXml) => {
+const invariants = async (write, parseXml) => {
 	const built = invariantFixtures();
 	_missingFixtures = built.missing.filter((label) => wantedFixture(label));
 	const corpus = built.corpus.filter(([label]) => wantedFixture(label));
@@ -1158,6 +1161,11 @@ const invariants = (write, parseXml) => {
 					groups.add(report, preset, label);
 				}
 			}
+			if (wantedRelation("notices")) {
+				for (const report of noticeReports(xml, printed)) {
+					groups.add(report, preset, label);
+				}
+			}
 			// Under the first preset only, as the other comparisons ask it: whether
 			// a spelling decides the output is the same question under every set.
 			if (preset !== presets[0][0]) continue;
@@ -1187,6 +1195,18 @@ const invariants = (write, parseXml) => {
 		}
 		log(`… and ${cut} of them cut short inside a construct …`);
 	}
+	// Under the first preset asked only: a browser rendering each source is the
+	// costliest relation, and what a print draws is asked the same way by each.
+	if (wantedRelation("behavior") && presets.length > 0) {
+		const [preset, options] = presets[0];
+		await behaviorSweep({
+			lang: "xml",
+			corpus,
+			print: printerFor(options),
+			preset,
+			groups
+		});
+	}
 	return groups.write(write);
 };
 
@@ -1205,7 +1225,10 @@ const reportInvariants = async () => {
 	} catch (_error) {
 		// Not installed yet: the sweep names it among what it did not find.
 	}
-	const found = invariants((text) => process.stdout.write(text), parseXml);
+	const found = await invariants(
+		(text) => process.stdout.write(text),
+		parseXml
+	);
 	process.stdout.write(missingReport(_missingFixtures));
 	process.stdout.write(`\n${found} finding${found === 1 ? "" : "s"}\n`);
 	return found;
@@ -1217,9 +1240,11 @@ const main = async () => {
 	await reportInvariants();
 	await setup();
 	const { parseXml } = await importPackage("@rgrove/parse-xml");
-	for (const [label, xml] of (await fixtures()).filter(([name]) =>
-		wantedFixture(name)
-	)) {
+	for (const [label, xml] of await fixtures()) {
+		if (!wantedFixture(label)) {
+			continue;
+		}
+
 		const before = fingerprint(parseXml, xml);
 		const agrees = agreement(REFERENCE_PARSER, TREE_READERS, xml);
 		const input = await compress(Buffer.from(xml));
@@ -1235,7 +1260,11 @@ const main = async () => {
 						)} elements`
 			}\n`
 		);
-		for (const stage of STAGES.filter(wantedStage)) {
+		for (const stage of STAGES) {
+			if (!wantedStage(stage)) {
+				continue;
+			}
+
 			const tools = toolsFor(stage, xml);
 			if (tools.length === 0) continue;
 			process.stdout.write(

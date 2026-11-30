@@ -2,10 +2,13 @@
 
 const MinimizerPlugin = require("minimizer-webpack-plugin");
 const webpack = require("../../../../../");
+const jsMinify = require("../../../../../lib/javascript/jsMinify");
+
+/** @import { Configuration } from "../../../../../" */
 
 const { htmlMinify } = webpack.html;
 
-/** @type {import("../../../../../").Configuration} */
+/** @type {Configuration} */
 module.exports = {
 	target: "web",
 	mode: "production",
@@ -28,7 +31,7 @@ module.exports = {
 					new MinimizerPlugin({
 						test: /\.(?:[cm]?js|html)(\?.*)?$/i,
 						parallel: false,
-						minify: [MinimizerPlugin.terserMinify, htmlMinify],
+						minify: [jsMinify, htmlMinify],
 						minimizerOptions: [{}, { normalizeAttributeQuotes: false }]
 					}).apply(/** @type {EXPECTED_ANY} */ (compiler));
 				}

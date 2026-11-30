@@ -4,7 +4,9 @@ const assert = require("assert");
 const path = require("path");
 const currentWatchStep = require("../../../helpers/currentWatchStep");
 
-/** @type {import("webpack").Configuration[]} */
+/** @import { Configuration } from "webpack" */
+
+/** @type {Configuration[]} */
 module.exports = ["memory", "filesystem"].map((type) => ({
 	mode: "development",
 	devtool: false,
@@ -13,7 +15,7 @@ module.exports = ["memory", "filesystem"].map((type) => ({
 		second: "./index.js",
 		trigger: ["./imports.js", "./tick.js"]
 	},
-	cache: type === "memory" ? { type: "memory" } : { type: "filesystem" },
+	cache: { type: type === "memory" ? "memory" : "filesystem" },
 	experiments: { cacheUnaffected: true },
 	output: { filename: `${type}-[name].js`, clean: false },
 	plugins: [

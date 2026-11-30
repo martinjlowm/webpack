@@ -1,8 +1,10 @@
 "use strict";
 
+/** @import { Configuration, Compiler, WebpackError } from "../../../../" */
+
 const PLUGIN_NAME = "RewriteWarningDiagnosticsPlugin";
 
-/** @type {import("../../../../").Configuration} */
+/** @type {Configuration} */
 module.exports = {
 	mode: "development",
 	devtool: false,
@@ -10,7 +12,7 @@ module.exports = {
 		/**
 		 * Rewrites the derived diagnostics the way `DefinePlugin` does — an
 		 * assignment must win over the value derived from the nested error.
-		 * @param {import("../../../../").Compiler} compiler compiler
+		 * @param {Compiler} compiler compiler
 		 */
 		(compiler) => {
 			compiler.hooks.compilation.tap(PLUGIN_NAME, (compilation) => {
@@ -18,11 +20,11 @@ module.exports = {
 					let assignedUnread = false;
 					for (const item of compilation.warnings) {
 						const warning =
-							/** @type {import("../../../../").WebpackError} */
+							/** @type {WebpackError} */
 							(item);
 						const details = warning.details;
 						if (details) {
-							warning.details = `overridden ${details.split("\n")[0].trim()}`;
+							warning.details = `overridden ${details.split("\n", 1)[0].trim()}`;
 						} else if (!assignedUnread) {
 							// assigning before the first read must win over the derived stack
 							assignedUnread = true;
@@ -34,7 +36,7 @@ module.exports = {
 							if (warning.stack !== stack) {
 								throw new Error("derived stack changed between reads");
 							}
-							warning.stack = `overridden ${stack.split("\n\n")[1]}`;
+							warning.stack = `overridden ${stack.split("\n\n", 2)[1]}`;
 						}
 					}
 				});

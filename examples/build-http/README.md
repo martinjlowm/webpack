@@ -16,7 +16,9 @@ console.log(pMap4);
 ```javascript
 "use strict";
 
-/** @type {import("webpack").Configuration} */
+/** @import { Configuration } from "webpack" */
+
+/** @type {Configuration} */
 const config = {
 	// enable debug logging to see network requests!
 	// stats: {
@@ -41,7 +43,7 @@ module.exports = config;
 
 ```
 asset output.js 82.2 KiB [emitted] (name: main)
-runtime modules 587 bytes 3 modules
+runtime modules 583 bytes 3 modules
 modules by path https:// 30 KiB
   modules by path https://jspm.dev/ 16.1 KiB 12 modules
   modules by path https://cdn.esm.sh/ 6.15 KiB
@@ -87,7 +89,7 @@ webpack X.X.X compiled successfully
 ## Production mode
 
 ```
-asset output.js 12.4 KiB [emitted] [minimized] (name: main)
+asset output.js 12.3 KiB [emitted] [minimized] (name: main)
 orphan modules 30 KiB [orphan] 26 modules
 ./example.js + 25 modules 30.2 KiB [built] [code generated]
   [no exports]

@@ -13,11 +13,11 @@ Perf/memory claims need evidence, and the cheap kinds are the trustworthy ones; 
 
 `FILTER="<case-name>" yarn benchmark` drives the repo's cases; fixtures are in `test/benchmarkCases/`.
 
-**Some hot methods are sized to V8's inlining budget.** TurboFan won't inline a callee over its bytecode limit (460 at the time of writing), so adding anything to a method just under it silently loses the inlining. `lib/javascript/syntax-parser.js` keeps `readWord`, `readString` and `finishToken` under it deliberately, with rare arms split into `_readWordIntoCache`, `_readWordUncacheable`, `_readStringCold` and `_updateContext`; `readWord` has ~6 bytes of headroom and once cost 1.4% from one added argument. Check the size before and after touching them:
+**Some hot methods are sized to V8's inlining budget.** TurboFan won't inline a callee over its bytecode limit (460 at the time of writing), so adding anything to a method just under it silently loses the inlining. `lib/javascript/syntax-parser.js` keeps `readString` and `finishToken` under it deliberately, with rare arms split into `_readStringCold` and `_updateContext`; `readWord`, then under it too, once cost 1.4% from one added argument, before `nextToken` took its word scan in. Check the size before and after touching them:
 
 ```sh
 # replace path/to/parse-script.js with any script that runs the parser
-node --print-bytecode --print-bytecode-filter=readWord path/to/parse-script.js
+node --print-bytecode --print-bytecode-filter=finishToken path/to/parse-script.js
 ```
 
 `node --trace-turbo-inlining` shows what was inlined where and reports `Cannot consider <name> for inlining (reason: 5)` for a too-large callee.
@@ -58,3 +58,9 @@ Read the "emitted nothing" note first: a case whose build now errors contributes
 ## Keep instance shapes stable
 
 Initialize **every** instance field in the constructor — `undefined`/`null` for those first assigned later. A first assignment outside the constructor forces a V8 hidden-class (Shape) transition, splitting instances across shapes: inline caches go polymorphic/megamorphic (a hot read can cost ~2× at two shapes, more when megamorphic), and code optimized for the first shape deopts with `wrong map`. Never `delete` a field (dictionary mode); set it to `undefined`. One trailing field gains little, but the rule is uniform so reviewers needn't judge case by case — it's why `Dependency` sets all its `_loc*` slots up front. Deliberate symbol-keyed sparse slots are the documented exception.
+
+## Dependency graph allocations
+
+Read optional dependency metadata with `getMetaIfExisting`; reserve `getMeta` for writes. Import and reexport conditions share closures per module graph. A shared condition reads the dependency from its connection, which `ModuleGraph.setResolvedModule` pairs with that condition. Keep these caches weak so they do not retain finished compilations.
+
+Star reexports store a prefix length into the module's shared star list, not a copy of every preceding dependency. Reading `otherStarExports` materializes its array for compatibility; serialization preserves compact lengths and still accepts older arrays. A star-reexport check reuses its assignment calculation for both hidden and conflicting names without caching across graph changes.

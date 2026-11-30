@@ -2,9 +2,9 @@
 
 const fs = require("fs");
 const path = require("path");
-const webpack = require("../../../../");
+const { DefinePlugin } = require("../../../../");
 
-const { DefinePlugin } = webpack;
+/** @import { Configuration } from "../../../../" */
 
 /**
  * @param {string} file the file to read
@@ -18,7 +18,7 @@ const readFile = (file) =>
 		});
 	});
 
-/** @type {(env: Env, options: TestOptions) => import("../../../../").Configuration} */
+/** @type {(env: Env, options: TestOptions) => Configuration} */
 module.exports = (env, { srcPath }) => {
 	const valueFile = path.resolve(srcPath, "value.txt");
 	return {

@@ -8,10 +8,10 @@ const {
 	HTML_TYPE
 } = require("../../lib/module/ModuleSourceTypeConstants");
 
-/** @typedef {import("../../lib/Compiler")} Compiler */
-/** @typedef {import("../../lib/module/Module")} Module */
-/** @typedef {import("../../lib/html/syntax-printer").EmbeddedSourceRenderer} EmbeddedSourceRenderer */
-/** @typedef {import("webpack-sources").Source} Source */
+/** @import Compiler from "../../lib/Compiler.js" */
+/** @import Module from "../../lib/module/Module.js" */
+/** @import { Source } from "webpack-sources" */
+/** @import { EmbeddedSourceRenderer } from "../../lib/html/syntax-parser.js" */
 
 const PLUGIN_NAME = "SampleEmbeddedMinifyPlugin";
 

@@ -2,7 +2,9 @@
 
 const webpack = require("../../../../");
 
-/** @type {import("../../../../types").Configuration} */
+/** @import { Configuration } from "../../../../types.d.ts" */
+
+/** @type {Configuration} */
 module.exports = {
 	output: {
 		library: {
@@ -18,7 +20,7 @@ module.exports = {
 		new webpack.BannerPlugin({
 			raw: true,
 			banner:
-				"function define(fn) { fn(); }\nconst window = {};\nwindow['clientContainer'] = { define };\n"
+				"function define(deps, fn) { fn(); }\nconst window = {};\nwindow['clientContainer'] = { define };\n"
 		})
 	]
 };

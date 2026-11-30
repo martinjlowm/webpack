@@ -1,6 +1,8 @@
 "use strict";
 
-/** @type {import("../../../../types").Configuration} */
+/** @import { Configuration } from "../../../../types.d.ts" */
+
+/** @type {Configuration} */
 module.exports = {
 	cache: {
 		type: "memory" // Enable memory cache to test serialization
@@ -22,7 +24,7 @@ module.exports = {
 	externalsType: "module",
 	externals: {
 		"externals-1/foo": "fs",
-		"externals-2/foo": "fs-extra"
+		"externals-2/foo": "graceful-fs"
 	},
 	optimization: {
 		concatenateModules: true,

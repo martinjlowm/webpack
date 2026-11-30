@@ -110,10 +110,32 @@ declare namespace webpack {
 		fail = "fail"
 	}
 
+	/** the import attributes of the accepted or declined modules, as `import()` takes them */
+	interface HotOptions {
+		with?: Record<string, string>;
+		assert?: Record<string, string>;
+	}
+
+	/**
+	 * What a module's dispose handlers leave for its next evaluation. Add the
+	 * fields your modules keep by declaration merging:
+	 * `declare global { namespace webpack { interface HotData { count: number } } }`.
+	 */
+	interface HotData {}
+
 	interface Hot {
 		accept: {
 			(
 				modules: string | string[],
+				callback?: (outdatedDependencies: string[]) => void,
+				errorHandler?: (
+					err: Error,
+					context: { moduleId: string | number; dependencyId: string | number }
+				) => void
+			): void;
+			(
+				modules: string | string[],
+				options: HotOptions,
 				callback?: (outdatedDependencies: string[]) => void,
 				errorHandler?: (
 					err: Error,
@@ -128,14 +150,15 @@ declare namespace webpack {
 			): void;
 		};
 		status(): HotUpdateStatus;
-		decline(module?: string | string[]): void;
-		dispose(callback: (data: object) => void): void;
-		addDisposeHandler(callback: (data: object) => void): void;
-		removeDisposeHandler(callback: (data: object) => void): void;
+		decline(module?: string | string[], options?: HotOptions): void;
+		dispose(callback: (data: HotData) => void): void;
+		addDisposeHandler(callback: (data: HotData) => void): void;
+		removeDisposeHandler(callback: (data: HotData) => void): void;
 		invalidate(): void;
 		addStatusHandler(callback: (status: HotUpdateStatus) => void): void;
 		removeStatusHandler(callback: (status: HotUpdateStatus) => void): void;
-		data: object;
+		/** What the previous evaluation's dispose handlers left; `undefined` on the first. */
+		data?: HotData;
 		check(
 			autoApply?: boolean | ApplyOptions
 		): Promise<(string | number)[] | null>;

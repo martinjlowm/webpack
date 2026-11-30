@@ -8,6 +8,8 @@ const assert = require("assert");
 const fs = require("fs");
 const path = require("path");
 
+/** @import { Configuration } from "../../../../" */
+
 const sharedSize = [0, 1, 2].reduce(
 	(size, index) =>
 		size + fs.statSync(path.join(__dirname, `m${index}.js`)).size,
@@ -50,7 +52,7 @@ const variants = [
 	{ mode: "development", usedExports: true, dedupDepth: 1 }
 ];
 
-/** @type {import("../../../../").Configuration[]} */
+/** @type {Configuration[]} */
 module.exports = variants.map(
 	(
 		{
@@ -75,11 +77,11 @@ module.exports = variants.map(
 			target: "node",
 			entry: {
 				a: "./a",
-				...(singleton ? {} : { b: "./b" }),
+				...(!singleton && { b: "./b" }),
 				...(higherOrder || filtered
 					? { c: "./pair01", d: "./pair02", e: "./pair12" }
 					: { c: "./c0", d: "./c1", e: "./c2" }),
-				...(filtered ? { p0: "./c0", p1: "./c1", p2: "./c2" } : {})
+				...(filtered && { p0: "./c0", p1: "./c1", p2: "./c2" })
 			},
 			output: {
 				filename: `[name]-${index}.js`,
@@ -94,8 +96,8 @@ module.exports = variants.map(
 						? (chunk) => !["c", "d", "e"].includes(chunk.name || "")
 						: "all",
 					usedExports,
-					...(dedupDepth === undefined ? {} : { dedupDepth }),
-					...(singleton ? { minChunks: 1 } : {}),
+					...(dedupDepth !== undefined && { dedupDepth }),
+					...(singleton && { minChunks: 1 }),
 					minSize: sharedSize + (belowThreshold ? 1 : 0),
 					minSizeReduction: 0,
 					maxInitialRequests: Infinity,

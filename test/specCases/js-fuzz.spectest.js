@@ -26,7 +26,9 @@ const {
 const { isInPart } = require("../helpers/testParts");
 
 /** @typedef {(code: string, options: MinifyOptions) => Promise<{ code: string, map: string | undefined }>} Minify */
-/** @typedef {import("../helpers/jsFuzzProgram").Program} Program */
+/** @import { Program } from "../helpers/jsFuzzProgram.js" */
+/** @import { Program as AcornProgram, Comment as AcornComment, Options } from "acorn" */
+/** @import { Program as EstreeProgram } from "estree" */
 /** @typedef {Record<string, EXPECTED_ANY>} MinifyOptions */
 
 const SEEDS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
@@ -34,6 +36,23 @@ const PROGRAMS_PER_SEED = Number(process.env.JS_FUZZ_PROGRAMS) || 50;
 const SEED_TIMEOUT = 300000;
 const REGEXPS_PER_SEED = 400;
 const REQUIRE_SOURCES_PER_SEED = 200;
+/**
+ * @param {string | undefined} raw what `JS_FUZZ_RANDOM_OPTION_SETS` is set to
+ * @returns {number} the random option sets per generated program
+ */
+const randomOptionSetsPerProgram = (raw) => {
+	if (raw === undefined || raw === "") return 6;
+	const count = Number(raw);
+	if (!Number.isSafeInteger(count) || count < 0) {
+		throw new Error(
+			`JS_FUZZ_RANDOM_OPTION_SETS must be a non-negative integer, not ${raw}`
+		);
+	}
+	return count;
+};
+const RANDOM_OPTION_SETS_PER_PROGRAM = randomOptionSetsPerProgram(
+	process.env.JS_FUZZ_RANDOM_OPTION_SETS
+);
 // A program's synchronous part, bounded so an output that loops fails the case
 // instead of hanging the suite.
 const RUN_TIMEOUT = 5000;
@@ -218,7 +237,7 @@ const compileError = (code, isModule) => {
  * @param {string} code the source
  * @param {boolean} isModule whether it is a module
  * @param {boolean} ranges whether nodes carry `range`
- * @returns {import("acorn").Program | undefined} the program
+ * @returns {AcornProgram | undefined} the program
  */
 const parseAcornUnlessDefect = (code, isModule, ranges) => {
 	try {
@@ -257,9 +276,10 @@ const checksInPart = (key) =>
  * @returns {string} the identifier, or "" where none starts
  */
 const identifierAt = (code, offset) => {
-	const match = /^(?:[\p{ID_Continue}$\u200C\u200D]|\\u[\da-fA-F]{4}|\\u\{[\da-fA-F]+\})+/u.exec(
-		code.slice(offset)
-	);
+	const match =
+		/^(?:[\p{ID_Continue}$\u200C\u200D]|\\u[\da-fA-F]{4}|\\u\{[\da-fA-F]+\})+/u.exec(
+			code.slice(offset)
+		);
 	return match === null
 		? ""
 		: match[0].replace(
@@ -292,7 +312,11 @@ const sourceMapMisfit = (code, source, map, named = true) => {
 			}
 			if (index === undefined) continue;
 			const text = sourceLines[/** @type {number} */ (originalLine)];
-			if (index !== 0 || text === undefined || /** @type {number} */ (originalColumn) > text.length) {
+			if (
+				index !== 0 ||
+				text === undefined ||
+				/** @type {number} */ (originalColumn) > text.length
+			) {
 				return `maps ${line}:${column} to ${originalLine}:${originalColumn}, past the source`;
 			}
 			if (name === undefined || !named) continue;
@@ -306,7 +330,14 @@ const sourceMapMisfit = (code, source, map, named = true) => {
 					? identifierAt(text, text[at] === "#" ? at + 1 : at)
 					: quoted[2];
 			if (written !== names[name]) {
-				return `maps ${line}:${column} to ${originalLine}:${originalColumn} named ${names[name]}, where the source holds ${JSON.stringify(text.slice(/** @type {number} */ (originalColumn), /** @type {number} */ (originalColumn) + 20))}`;
+				return `maps ${line}:${column} to ${originalLine}:${originalColumn} named ${
+					names[name]
+				}, where the source holds ${JSON.stringify(
+					text.slice(
+						/** @type {number} */ (originalColumn),
+						/** @type {number} */ (originalColumn) + 20
+					)
+				)}`;
 			}
 		}
 	}
@@ -332,7 +363,9 @@ const showExports = (namespace) =>
 			if (type === "object" && value !== null) {
 				return `${name}:{${Object.keys(value).join(",")}}`;
 			}
-			return `${name}:${type === "bigint" ? `${value}n` : JSON.stringify(value)}`;
+			return `${name}:${
+				type === "bigint" ? `${value}n` : JSON.stringify(value)
+			}`;
 		})
 		.join(" ");
 
@@ -348,7 +381,11 @@ const run = async (code, isModule, functionText = "[function]") => {
 	/** @type {string[]} */
 	const lines = [];
 	const context = vm.createContext({
-		console: { log: (/** @type {string} */ line) => lines.push(line) },
+		console: {
+			log: (/** @type {string} */ line) => {
+				lines.push(line);
+			}
+		},
 		_functionText: functionText
 	});
 	try {
@@ -366,7 +403,10 @@ const run = async (code, isModule, functionText = "[function]") => {
 							throw new Error("dep imports nothing");
 						});
 					}
-					if (dependency.status === "linked") await dependency.evaluate();
+					// eslint-disable-next-line unicorn/prefer-else-if -- Linking can change the status.
+					if (/** @type {vm.Module} */ (dependency).status === "linked") {
+						await dependency.evaluate();
+					}
 					return dependency;
 				}
 			});
@@ -391,7 +431,9 @@ const run = async (code, isModule, functionText = "[function]") => {
 		const error = /** @type {Error} */ (err);
 		lines.push(
 			`threw <${
-				error !== null && typeof error === "object" && typeof error.name === "string"
+				error !== null &&
+				typeof error === "object" &&
+				typeof error.name === "string"
 					? error.name
 					: typeof error
 			}>`
@@ -407,7 +449,7 @@ const run = async (code, isModule, functionText = "[function]") => {
  * webpack's parser given what a build gives it, its tree's objects with ranges.
  * @param {string} code the source
  * @param {boolean} isModule whether it is a module
- * @returns {import("estree").Program} the program
+ * @returns {EstreeProgram} the program
  */
 const parseOurs = (code, isModule) =>
 	estree(code, {
@@ -421,7 +463,7 @@ const parseOurs = (code, isModule) =>
  * @param {string} code the source
  * @param {boolean} isModule whether it is a module
  * @param {boolean} ranges whether nodes carry `range`
- * @returns {import("acorn").Program} the program
+ * @returns {AcornProgram} the program
  */
 const parseAcorn = (code, isModule, ranges) =>
 	acorn.parse(code, {
@@ -454,7 +496,8 @@ const normalize = (node, tagged) => {
 		// An empty statement in a list, as after `export default function () {}`,
 		// prints as nothing.
 		return node
-			.filter((item) => !(item !== null && item.type === "EmptyStatement"))
+
+			.filter((item) => item === null || item.type !== "EmptyStatement")
 			.map((item) => normalize(item));
 	}
 	if (node === null || typeof node !== "object") return node;
@@ -475,7 +518,9 @@ const normalize = (node, tagged) => {
 	/** @type {Record<string, unknown>} */
 	const out = {};
 	for (const key of Object.keys(source)) {
-		if (key === "start" || key === "end" || key === "range" || key === "loc") continue;
+		if (key === "start" || key === "end" || key === "range" || key === "loc") {
+			continue;
+		}
 		// A block of one statement a loop or `if` runs prints with or without braces.
 		if (
 			BRACED_BODIES.has(source.type) &&
@@ -486,10 +531,8 @@ const normalize = (node, tagged) => {
 			!/^(?:FunctionDeclaration|ClassDeclaration)$/.test(
 				source[key].body[0].type
 			) &&
-			!(
-				source[key].body[0].type === "VariableDeclaration" &&
-				source[key].body[0].kind !== "var"
-			)
+			(source[key].body[0].type !== "VariableDeclaration" ||
+				source[key].body[0].kind === "var")
 		) {
 			out[key] = normalize(source[key].body[0]);
 			continue;
@@ -501,8 +544,8 @@ const normalize = (node, tagged) => {
 		}
 		out[key] =
 			source.type === "TemplateLiteral" && key === "quasis"
-				? source.quasis.map(
-						(/** @type {EXPECTED_ANY} */ quasi) => normalize(quasi, tagged)
+				? source.quasis.map((/** @type {EXPECTED_ANY} */ quasi) =>
+						normalize(quasi, tagged)
 					)
 				: normalize(
 						source[key],
@@ -529,8 +572,13 @@ const normalize = (node, tagged) => {
 			source.declaration.type === "ClassExpression") &&
 		source.declaration.id === null
 	) {
-		const declaration = /** @type {Record<string, unknown>} */ (out.declaration);
-		declaration.type = source.declaration.type.replace("Expression", "Declaration");
+		const declaration = /** @type {Record<string, unknown>} */ (
+			out.declaration
+		);
+		declaration.type = source.declaration.type.replace(
+			"Expression",
+			"Declaration"
+		);
 	}
 	return out;
 };
@@ -624,7 +672,7 @@ const eagerParserDifference = (code, isModule) => {
 	};
 	/** @type {unknown[]} */
 	const ourComments = [];
-	/** @type {import("acorn").Comment[]} */
+	/** @type {AcornComment[]} */
 	const theirComments = [];
 	let ours;
 	try {
@@ -636,7 +684,7 @@ const eagerParserDifference = (code, isModule) => {
 		return `rejects it with locations: ${/** @type {Error} */ (err).message}`;
 	}
 	const theirs = acorn.parse(code, {
-		.../** @type {import("acorn").Options} */ (options),
+		.../** @type {Options} */ (options),
 		onComment: theirComments
 	});
 	const difference =
@@ -654,16 +702,17 @@ const eagerParserDifference = (code, isModule) => {
  * @type {Minify}
  */
 const minify = async (code, { sourceMap, ...options }) => {
-	const result = /** @type {{ code: string, map: EXPECTED_OBJECT | undefined }} */ (
-		new SourceProcessor().process(code, {
-			mode: "minify",
-			compress: {},
-			mangle: true,
-			...options,
-			sourceType: options.module ? "module" : "script",
-			...(sourceMap ? { source: "0", content: code } : undefined)
-		})
-	);
+	const result =
+		/** @type {{ code: string, map: EXPECTED_OBJECT | undefined }} */ (
+			new SourceProcessor().process(code, {
+				mode: "minify",
+				compress: {},
+				mangle: true,
+				...options,
+				sourceType: options.module ? "module" : "script",
+				...(sourceMap && { source: "0", content: code })
+			})
+		);
 	return { code: result.code, map: result.map && JSON.stringify(result.map) };
 };
 
@@ -748,7 +797,9 @@ const checkProgram = async ({ code: source, module: isModule }, optionSets) => {
 					: readsBackTheSame(code, reprinted, isModule);
 		} catch (err) {
 			if (compileError(reprinted, isModule) !== undefined) {
-				return `minify ${label}: printer writes its output as what does not parse: ${/** @type {Error} */ (err).message}\n\toutput:    ${code}\n\treprinted: ${reprinted}`;
+				return `minify ${label}: printer writes its output as what does not parse: ${
+					/** @type {Error} */ (err).message
+				}\n\toutput:    ${code}\n\treprinted: ${reprinted}`;
 			}
 			// acorn's defect: the tokens go unread, the rest is checked.
 			sameTokens = true;
@@ -786,7 +837,11 @@ const checkProgram = async ({ code: source, module: isModule }, optionSets) => {
 			if (mapped.code !== code) {
 				return `minify ${label}: writes otherwise with a source map\n\toutput: ${code}\n\tmapped: ${mapped.code}`;
 			}
-			const misfit = sourceMapMisfit(code, source, /** @type {string} */ (mapped.map));
+			const misfit = sourceMapMisfit(
+				code,
+				source,
+				/** @type {string} */ (mapped.map)
+			);
 			if (misfit !== undefined) {
 				return `minify ${label}: source map ${misfit}\n\toutput: ${code}`;
 			}
@@ -873,6 +928,12 @@ const requiredSpecifiers = (code) => {
 };
 
 describe("JavaScript fuzzer", () => {
+	it("evaluates a dependency imported only dynamically", async () => {
+		await expect(
+			run('console.log((await import("dep")).bump());', true)
+		).resolves.toBe("1\nexports ");
+	});
+
 	it("should write the same programs for the same seed", () => {
 		const first = createProgramGenerator(1);
 		const again = createProgramGenerator(1);
@@ -893,8 +954,12 @@ describe("JavaScript fuzzer", () => {
 				const code = next();
 				const ours = [...collectCjsRequireSpecifiers(code)].sort();
 				const theirs = requiredSpecifiers(code);
-				if (ours.join() !== theirs.join()) {
-					failures.push(`found ${ours.join()} where acorn finds ${theirs.join()} in:\n${code}`);
+				if (ours.join(",") !== theirs.join(",")) {
+					failures.push(
+						`found ${ours.join(",")} where acorn finds ${theirs.join(
+							","
+						)} in:\n${code}`
+					);
 				}
 			}
 
@@ -929,11 +994,10 @@ describe("JavaScript fuzzer", () => {
 				const failures = [];
 				for (let round = 1; round <= PROGRAMS_PER_SEED; round++) {
 					const program = next();
-					const optionSets = [
-						...OPTION_SETS,
-						randomOptions(random),
-						randomOptions(random)
-					];
+					const optionSets = [...OPTION_SETS];
+					for (let i = 0; i < RANDOM_OPTION_SETS_PER_PROGRAM; i++) {
+						optionSets.push(randomOptions(random));
+					}
 					// Each part generates every program, so the seed's stream stays
 					// the same, and checks only its own rounds.
 					if (!checksInPart(`${seed}/${round}`)) continue;
@@ -947,7 +1011,9 @@ describe("JavaScript fuzzer", () => {
 					// A failing program is the finding: the rest of the seed waits on it.
 					if (failure !== undefined) {
 						failures.push(
-							`round ${round}${program.module ? " (module)" : ""}: ${failure}\n\tprogram:\n${program.code}`
+							`round ${round}${
+								program.module ? " (module)" : ""
+							}: ${failure}\n\tprogram:\n${program.code}`
 						);
 						break;
 					}

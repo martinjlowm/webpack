@@ -1,10 +1,10 @@
 "use strict";
 
-const webpack = require("../../../../");
+const { DefinePlugin } = require("../../../../");
 
-const { DefinePlugin } = webpack;
+/** @import { Configuration } from "../../../../" */
 
-/** @type {import("../../../../").Configuration} */
+/** @type {Configuration} */
 module.exports = {
 	entry: {
 		main: "./index.js",

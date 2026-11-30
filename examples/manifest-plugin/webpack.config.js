@@ -3,7 +3,9 @@
 const YAML = require("yamljs");
 const webpack = require("../../");
 
-/** @type {import("webpack").Configuration} */
+/** @import { Configuration } from "webpack" */
+
+/** @type {Configuration} */
 const config = {
 	devtool: "source-map",
 	output: {
@@ -28,11 +30,7 @@ const config = {
 			filename: "manifest.yml",
 			prefix: "/nested/[publicpath]",
 			filter(item) {
-				if (/.map$/.test(item.file)) {
-					return false;
-				}
-
-				return true;
+				return !/.map$/.test(item.file);
 			},
 			generate(manifest) {
 				delete manifest.assets["manifest.json"];

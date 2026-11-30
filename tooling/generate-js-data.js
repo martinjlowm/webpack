@@ -1,5 +1,5 @@
 /*
-	MIT License http://www.opensource.org/licenses/mit-license.php
+	MIT License https://www.opensource.org/licenses/mit-license.php
 	Author Alexander Akait @alexander-akait
 */
 
@@ -11,14 +11,13 @@ const fs = require("fs");
 const path = require("path");
 const acorn = require("acorn");
 
-/** @typedef {import("@mdn/browser-compat-data").SupportStatement} BcdSupport */
-/** @typedef {import("@mdn/browser-compat-data").CompatStatement} BcdCompat */
+/** @import { SupportStatement as BcdSupport, CompatStatement as BcdCompat, MetaBlock } from "@mdn/browser-compat-data" */
 /** @typedef {{ [name: string]: { __compat: BcdCompat } }} BcdMembers */
 
 // `require()` returns the package's `data.json` itself, while its `require.d.ts`
 // declares that table as a default export, so it is read as the JSON it is —
 // the parts read here, where every built-in and member carries its own row.
-/** @type {{ javascript: { builtins: { [name: string]: { __compat: BcdCompat } & BcdMembers } }, api: { Window: BcdMembers }, __meta: import("@mdn/browser-compat-data").MetaBlock }} */
+/** @type {{ javascript: { builtins: { [name: string]: { __compat: BcdCompat } & BcdMembers } }, api: { Window: BcdMembers }, __meta: MetaBlock }} */
 const bcd = JSON.parse(
 	fs.readFileSync(require.resolve("@mdn/browser-compat-data"), "utf8")
 );
@@ -203,17 +202,20 @@ const NATIVE_OBJECT_TABLES = new Map([
 ]);
 
 // Statics terser's tables leave out that a call of runs nothing observable,
-// by why, added to `NATIVE_PURE_STATIC_FUNCTIONS`.
+// by why, added to `NATIVE_PURE_STATIC_FUNCTIONS`, each with the editions it needs.
+/** @type {Record<string, (string | { name: string, when: number[] })[]>} */
 const NATIVE_PURE_STATIC_SUPPLEMENT = {
 	"no program can seed or read the generator, so a call nothing reads is unobservable":
-		["Math.random"]
+		["Math.random"],
+	"only the symbol it answers reads its registry entry, so one nothing reads is unobservable":
+		[{ name: "Symbol.for", when: [2015] }]
 };
 
 /** @typedef {"sloppy" | number} NativeCondition */
 /** @typedef {string | { name: string, when: NativeCondition[] }} NativeName */
 /** @typedef {{ when?: NativeCondition[], names: NativeName[] }} NativeGroup */
 /** @typedef {NativeName[] | Record<string, NativeGroup>} NativeTable */
-/** @typedef {import("acorn").AnyNode} AcornNode */
+/** @import { AnyNode as AcornNode } from "acorn" */
 
 /**
  * @param {AcornNode} node the node terser's source holds there
@@ -327,7 +329,7 @@ const readFeatureCallback = (node) => {
 					? property.key.name
 					: ""
 			)
-			.join() !== "sloppy,es" ||
+			.join(",") !== "sloppy,es" ||
 		node.body.type === "BlockStatement"
 	) {
 		throw unexpectedNativeSyntax(node, "`({ sloppy, es }) => <table>`");
@@ -465,19 +467,24 @@ const collectNativeObjects = () => {
 		tables.NATIVE_PURE_STATIC_FUNCTIONS
 	);
 	for (const names of Object.values(NATIVE_PURE_STATIC_SUPPLEMENT)) {
-		for (const qualified of names) {
-			const [owner, name] = qualified.split(".");
+		for (const supplement of names) {
+			const qualified =
+				typeof supplement === "string" ? supplement : supplement.name;
+			const [owner, name] = qualified.split(".", 2);
+			if (statics[owner] === undefined) statics[owner] = { names: [] };
 			const listed = statics[owner].names;
 			if (
-				listed.some((entry) =>
-					typeof entry === "string" ? entry === name : entry.name === name
+				listed.some(
+					(entry) => (typeof entry === "string" ? entry : entry.name) === name
 				)
 			) {
 				throw new Error(
 					`terser's native-objects.js lists ${qualified} now: remove it from NATIVE_PURE_STATIC_SUPPLEMENT`
 				);
 			}
-			listed.push(name);
+			listed.push(
+				typeof supplement === "string" ? name : { name, when: supplement.when }
+			);
 		}
 	}
 	return tables;
@@ -1323,7 +1330,7 @@ const collectPureBuiltIns = () => {
 	const impure = new Set();
 	for (const names of Object.values(IMPURE_BUILT_INS)) {
 		for (const name of names) {
-			const [owner, member] = name.split(".");
+			const [owner, member] = name.split(".", 2);
 			if (!builtins[owner] || (member && !builtins[owner][member])) {
 				throw new Error(`@mdn/browser-compat-data lists no built-in ${name}`);
 			}
@@ -1493,7 +1500,7 @@ const renderTable = (name, description, ranges, base) =>
  * @returns {string} its source
  */
 const renderHeader = (sources) => `/*
-	MIT License http://www.opensource.org/licenses/mit-license.php
+	MIT License https://www.opensource.org/licenses/mit-license.php
 	Author Alexander Akait @alexander-akait
 */
 
@@ -1645,8 +1652,9 @@ const collectNodeTables = () => {
 	let flagCount = 0;
 	for (const name of Object.keys(NODE_TYPES)) {
 		types[name] = Object.keys(types).length + 1;
+		// eslint-disable-next-line unicorn/no-duplicate-loops
 		for (const part of NODE_TYPES[name].split(" ").filter(Boolean)) {
-			const [field, kind] = part.split(":");
+			const [field, kind] = part.split(":", 2);
 			if (kind === "node" || kind === "list") {
 				if (!(field in fields)) fields[field] = Object.keys(fields).length + 1;
 			} else if (kind === "flag") {
@@ -1674,7 +1682,7 @@ const collectNodeFields = () => {
 			.split(" ")
 			.filter(Boolean)
 			.map((part) => {
-				const [field, kind] = part.split(":");
+				const [field, kind] = part.split(":", 2);
 				return { field, kind, slot: 0 };
 			});
 		const slotted = fields.filter((field) => field.kind !== "flag");
@@ -1690,8 +1698,8 @@ const collectNodeFields = () => {
 		const editions = new Map();
 		for (const part of (FIELD_EDITIONS[name] || "").split(" ")) {
 			if (part === "") continue;
-			const [field, edition] = part.split(":");
-			if (!fields.some((item) => item.field === field)) {
+			const [field, edition] = part.split(":", 2);
+			if (fields.every((item) => item.field !== field)) {
 				throw new Error(`FIELD_EDITIONS: ${name} has no field ${field}`);
 			}
 			editions.set(field, edition);
@@ -2272,6 +2280,29 @@ const PARSE_ERRORS = [
 		template: "super() call outside constructor of a subclass",
 		probe: "class A extends B { m() { super() } }",
 		sourceType: "script"
+	},
+	// TypeScript's, raised only with `typescript: true`, which Babel's probes
+	// here cannot read; Node.js strips none of the first, so Babel has no name
+	{
+		template: "TypeScript * is not supported in strip-only mode",
+		own: "unsupported-typescript-syntax"
+	},
+	{
+		template: "Abstract methods can only appear within an abstract class",
+		babel: "NonAbstractClassHasAbstractMethod"
+	},
+	{
+		template: "Abstract property cannot have an initializer",
+		babel: "AbstractPropertyHasInitializer"
+	},
+	{
+		template: "'*' modifier must precede 'static' modifier",
+		babel: "InvalidModifiersOrder"
+	},
+	{
+		template:
+			"This member cannot have an 'override' modifier because its containing class does not extend another class",
+		babel: "OverrideNotInSubClass"
 	}
 ];
 
@@ -2382,8 +2413,8 @@ const collectParseErrorCodes = () => {
 	for (const message of collectRaisedMessages()) {
 		const asPattern = parseErrorTemplateRegExp(message.replace(/\*+/g, "*"));
 		if (
-			!patterns.some((pattern) => pattern.test(message)) &&
-			!PARSE_ERRORS.some((entry) => asPattern.test(entry.template))
+			patterns.every((pattern) => !pattern.test(message)) &&
+			PARSE_ERRORS.every((entry) => !asPattern.test(entry.template))
 		) {
 			throw new Error(`no PARSE_ERRORS template matches "${message}"`);
 		}

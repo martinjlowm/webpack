@@ -23,6 +23,8 @@ const path = require("path");
 const {
 	commonGlobBaseDir,
 	createPathGlobMatcher,
+	createPathGlobPrefixRegExp,
+	createPathGlobRegExp,
 	extractGlobBaseDir,
 	globMatchWithExplicitDot,
 	globMatchWithOptions,
@@ -510,6 +512,29 @@ describe("globUtils", () => {
 			).toBe(false);
 		});
 
+		it("stays polynomial in the number of globstar segments", () => {
+			const depth = 12;
+			const dirs = Array.from({ length: depth }, (_, i) => `d${i}`).join("/");
+			const start = Date.now();
+			expect(
+				patternHasExplicitDotFor(
+					`./fixtures/${"**/".repeat(depth)}*.js`,
+					baseDir,
+					`./fixtures/${dirs}/.hidden.js`,
+					defaultOptions
+				)
+			).toBe(false);
+			expect(
+				patternHasExplicitDotFor(
+					`./fixtures/${"**/".repeat(depth)}.*.js`,
+					baseDir,
+					`./fixtures/${dirs}/.hidden.js`,
+					defaultOptions
+				)
+			).toBe(true);
+			expect(Date.now() - start).toBeLessThan(250);
+		});
+
 		it("respects case insensitive matching", () => {
 			expect(
 				patternHasExplicitDotFor(
@@ -599,6 +624,34 @@ describe("globUtils", () => {
 	});
 
 	describe("globUserRequest", () => {
+		it("excludes every level below a negative pattern ending in **", () => {
+			const context = path.resolve("test/fixtures");
+			const patterns = ["./widgets/**/*.js", "!./widgets/private/**"].map(
+				(pattern) => resolveContextModuleGlobPattern(pattern, context, context)
+			);
+			/** @param {string} file file relative to the context */
+			const request = (file) =>
+				globUserRequest(patterns, path.join(context, file), false);
+			expect(request("widgets/clock.js")).toBe("./widgets/clock.js");
+			expect(request("widgets/private/a.js")).toBeUndefined();
+			expect(request("widgets/private/b/a.js")).toBeUndefined();
+			expect(request("widgets/private/b/c/a.js")).toBeUndefined();
+		});
+
+		it("keeps a globstar before a character class to whole directories", () => {
+			const context = path.resolve("test/fixtures");
+			const patterns = ["./**/*.js", "!./**/[ab].js"].map((pattern) =>
+				resolveContextModuleGlobPattern(pattern, context, context)
+			);
+			/** @param {string} file file relative to the context */
+			const request = (file) =>
+				globUserRequest(patterns, path.join(context, file), false);
+			expect(request("dir/za.js")).toBe("./dir/za.js");
+			expect(request("dir/a.js")).toBeUndefined();
+			expect(request("a.js")).toBeUndefined();
+			expect(request("dir/deep/b.js")).toBeUndefined();
+		});
+
 		it("returns user-facing keys for matched files", () => {
 			const brackets = path.resolve(
 				"test/cases/context/import-meta-glob/escape/[brackets]"
@@ -880,8 +933,50 @@ describe("globUtils", () => {
 			);
 		});
 
+		it("compiles adjacent `**` segments as one", () => {
+			expect(createPathGlobRegExp("**/**/**/zzz")).toEqual(
+				createPathGlobRegExp("**/zzz")
+			);
+			expect(createPathGlobRegExp("a/**/**/b/**/**")).toEqual(
+				createPathGlobRegExp("a/**/b/**")
+			);
+			expect(createPathGlobPrefixRegExp("src/**/**/x", "/project")).toEqual(
+				createPathGlobPrefixRegExp("src/**/x", "/project")
+			);
+			// a path the glob fails must not backtrack across every split
+			const match = /** @type {(str: string) => boolean} */ (
+				createPathGlobMatcher("**/**/**/zzz")
+			);
+			expect(match(`${"a/".repeat(2000)}x`)).toBe(false);
+		});
+
+		it("spans the `\\\\` a UNC path opens with by a leading `**`", () => {
+			// `path.win32.matchesGlob` matches each of these
+			for (const pattern of ["**/zzz", "**/**/zzz", "**"]) {
+				expect(
+					createPathGlobRegExp(pattern).test("\\\\server\\share\\zzz")
+				).toBe(true);
+			}
+		});
+
 		it("returns null for an un-compilable pattern", () => {
 			expect(createPathGlobMatcher("**/[z-a].js")).toBeNull();
+		});
+
+		it("treats a pattern whose braces expand to too many globs as un-compilable", () => {
+			const pattern = `src/${"{a,b}".repeat(24)}.js`;
+			expect(createPathGlobMatcher(pattern)).toBeNull();
+			expect(globMatchWithOptions(pattern, `src/${"a".repeat(24)}.js`)).toBe(
+				false
+			);
+			expect(() => createPathGlobRegExp(pattern)).toThrow(
+				"Invalid glob pattern"
+			);
+			expect(() => createPathGlobPrefixRegExp(pattern, "/project")).toThrow(
+				"Invalid glob pattern"
+			);
+			const match = createPathGlobMatcher(`src/${"{a,b}".repeat(10)}.js`);
+			expect(match && match(`src/${"b".repeat(10)}.js`)).toBe(true);
 		});
 	});
 });

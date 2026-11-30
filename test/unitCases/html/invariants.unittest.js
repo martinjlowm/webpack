@@ -38,13 +38,18 @@ const indentOf = (depth) => {
 	if (indents.length < depth * 2) indents = "  ".repeat(depth * 2);
 	return indents.slice(0, depth * 2);
 };
-const { invariantFindings } = require("../../helpers/syntaxInvariants");
+const {
+	invariantFindings,
+	unexplainedScaling
+} = require("../../helpers/syntaxInvariants");
+const { renderBehavior } = require("../../helpers/syntaxInvariants/behavior");
 const { purityRelation } = require("../../helpers/syntaxInvariants/relations");
 const syntax = require("../../helpers/syntaxInvariants/html");
 
 /** @typedef {import("../../../lib/html/syntax-parser").HtmlTokenCallbacks} HtmlTokenCallbacks */
 /** @typedef {import("../../helpers/fixture").ParseEntry} ParseEntry */
 /** @typedef {import("../../helpers/fixture").Printers} Printers */
+/** @typedef {import("../../helpers/syntaxInvariants/relations").Report} Report */
 
 /**
  * @param {string} kind the token kind, or the severity of a parse error
@@ -92,7 +97,11 @@ const tokenLine = (source, options, pos = 0) => {
 		},
 		openTag: (input, start, end, nameStart, nameEnd, selfClosing) => {
 			out.push(
-				tokenText("open", [start, end, nameStart, nameEnd], selfClosing ? "/" : "")
+				tokenText(
+					"open",
+					[start, end, nameStart, nameEnd],
+					selfClosing ? "/" : ""
+				)
 			);
 			return end;
 		},
@@ -201,7 +210,8 @@ const ENTRIES = {
 			if (log !== undefined || vetoesContentMode !== undefined) {
 				given.vetoesContentMode = (name) => {
 					const answer = vetoesContentMode === true;
-					if (log !== undefined) log.push(`vetoesContentMode(${name})=${answer}`);
+					if (log !== undefined)
+						log.push(`vetoesContentMode(${name})=${answer}`);
 					return answer;
 				};
 			}
@@ -237,7 +247,20 @@ const PRINTERS = {
 // code.
 describe("HTML syntax — invariants", () => {
 	const all = fixtures("html");
-	for (const { name, dir, source, options, parses, expected } of all) {
+	// Launched by the first marked set only, so a run marking none opens none.
+	const renders = renderBehavior("html");
+
+	afterAll(() => renders.close());
+
+	for (const {
+		name,
+		dir,
+		source,
+		options,
+		behavior,
+		parses,
+		expected
+	} of all) {
 		describe(name, () => {
 			it("tokenizes", () => {
 				expect(snapshotOf(source, tokenLine(source))).toMatchSnapshot();
@@ -294,11 +317,43 @@ describe("HTML syntax — invariants", () => {
 				});
 			}
 
+			// Opt-in, as each set renders the page twice per width in a browser. One
+			// test answers every marked set, so an entry naming one set is not stale
+			// for the others.
+			if (behavior.length > 0) {
+				it("renders as its source when printed", async () => {
+					/** @type {{ preset: string, report: Report }[]} */
+					const findings = [];
+					for (const one of behavior) {
+						const { code } = /** @type {{ code: string }} */ (
+							new SourceProcessor().process(source, printOptions(one).options)
+						);
+						const reports = await renders.difference(source, code);
+						// A marked source past the budget would hold nothing.
+						expect(reports).not.toBeNull();
+						for (const report of /** @type {Report[]} */ (reports)) {
+							findings.push({ preset: JSON.stringify(one), report });
+						}
+					}
+					expect(
+						unexplained(
+							findings,
+							expected.filter((entry) => entry.relation === "behavior"),
+							source
+						)
+					).toEqual([]);
+				}, 60000);
+			}
+
 			it("holds its invariants", () => {
 				expect(
 					unexplained(
 						invariantFindings(syntax, [[name, source]]),
-						expected,
+						// A fixture marking no set answers no `behavior` entry, so its
+						// entries are stale here.
+						behavior.length > 0
+							? expected.filter((entry) => entry.relation !== "behavior")
+							: expected,
 						source
 					)
 				).toEqual([]);
@@ -316,5 +371,20 @@ describe("HTML syntax — invariants", () => {
 			}))
 		);
 		expect(reports.map((report) => report.repro)).toEqual([]);
+	});
+
+	// Only code compiled once counting starts is counted, so the fixtures a
+	// `source(n)` builds are minified by a copy of the syntax loaded for them.
+	it("does work in proportion to each fixture's size", () => {
+		const left = unexplainedScaling(() => {
+			/** @type {typeof syntax | undefined} */
+			let fresh;
+			jest.isolateModules(() => {
+				fresh = require("../../helpers/syntaxInvariants/html");
+			});
+			return /** @type {typeof syntax} */ (fresh);
+		}, all);
+		// A runtime without V8's inspector has nothing to count with.
+		if (left !== null) expect(left).toEqual([]);
 	});
 });

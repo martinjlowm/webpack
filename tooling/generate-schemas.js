@@ -1,5 +1,5 @@
 /*
-	MIT License http://www.opensource.org/licenses/mit-license.php
+	MIT License https://www.opensource.org/licenses/mit-license.php
 	Author Alexander Akait @alexander-akait
 */
 
@@ -324,7 +324,7 @@ const unescapeComment = (text) => text.replace(/\*\\\//g, "*/");
  * @returns {{ name: string, from: string }} the name, and the module it comes from
  */
 const readReference = (reference) => {
-	const [file, pointer] = reference.split("#/definitions/");
+	const [file, pointer] = reference.split("#/definitions/", 2);
 	return { name: pointer, from: file.replace(/\.json$/, "") };
 };
 
@@ -496,6 +496,7 @@ const ARRAY_CONSTRAINTS = ["minItems", "uniqueItems"];
 // The keywords a source states as a tag of the same name. Adding one here is
 // all a new keyword needs: what the tag says is what the schema says.
 const KEYWORD_TAGS = [
+	"instanceof",
 	"title",
 	"deprecated",
 	"experimental",
@@ -624,7 +625,7 @@ const describedItems = (node, known) => {
 	const carries = description !== "" || Object.keys(stated).length > 0;
 	return carries
 		? {
-				...(description ? { description } : {}),
+				...(description && { description }),
 				...stated,
 				...wrapReference(items, carries)
 			}
@@ -667,15 +668,138 @@ const readLeadingComment = (node, at = 0, from = node.pos) => {
 };
 
 /**
+ * @typedef {object} ImportedName
+ * @property {string} specifier the module an `@import` tag names
+ * @property {string=} member the export it binds, or none for the module itself
+ */
+
+/** @type {WeakMap<ts.SourceFile, Map<string, ImportedName>>} */
+const importedNamesBySource = new WeakMap();
+
+/**
+ * Every local name the `@import` tags of a module bind, and what each one means.
+ * @param {ts.SourceFile} source the module
+ * @returns {Map<string, ImportedName>} what each bound name stands for
+ */
+const importedNamesOf = (source) => {
+	const cached = importedNamesBySource.get(source);
+	if (cached) return cached;
+	/** @type {Map<string, ImportedName>} */
+	const imported = new Map();
+	/**
+	 * @param {ts.Node} node the node to walk
+	 * @returns {void}
+	 */
+	const visit = (node) => {
+		for (const block of /** @type {DocumentedNode} */ (node).jsDoc || []) {
+			for (const tag of block.tags || []) {
+				if (!ts.isJSDocImportTag(tag) || !tag.importClause) continue;
+				const specifier = /** @type {ts.StringLiteral} */ (tag.moduleSpecifier)
+					.text;
+				const { name, namedBindings } = tag.importClause;
+				if (name) imported.set(name.text, { specifier });
+				if (namedBindings && ts.isNamespaceImport(namedBindings)) {
+					imported.set(namedBindings.name.text, { specifier });
+				} else if (namedBindings) {
+					for (const element of namedBindings.elements) {
+						imported.set(element.name.text, {
+							specifier,
+							member: (element.propertyName || element.name).text
+						});
+					}
+				}
+			}
+		}
+		ts.forEachChild(node, visit);
+	};
+	visit(source);
+	importedNamesBySource.set(source, imported);
+	return imported;
+};
+
+/**
+ * Schemas name a module without its extension, which an `@import` path writes.
+ * @param {string} specifier the module as the `@import` names it
+ * @returns {string} the module as a schema's `tsType` names it
+ */
+const schemaSpecifier = (specifier) =>
+	specifier.startsWith(".") ? specifier.replace(/\.js$/, "") : specifier;
+
+/**
+ * What a name written in a type refers to outside the schema: an `@import`
+ * binding, or a type its own module declares that the schema does not define.
+ * @param {ts.EntityName} name the name as written
+ * @param {Map<string, string>} known what each name declared in the same file says
+ * @returns {ImportedName | undefined} the module and export it means, if any
+ */
+const resolveWrittenName = (name, known) => {
+	/** @type {ts.EntityName} */
+	let head = name;
+	while (ts.isQualifiedName(head)) head = head.left;
+	const source = head.getSourceFile();
+	const imported = importedNamesOf(source).get(head.text);
+	if (imported) return imported;
+	if (head !== name || known.has(head.text)) return;
+	if (!declaredTypeIn(source, head.text)) return;
+	const own = path.basename(source.fileName).replace(/\.(?:d\.)?[jt]s$/, "");
+	return { specifier: `./${own}`, member: head.text };
+};
+
+/**
+ * The text of a type with every name it borrows written as the `import()` it
+ * stands for, since a schema's `tsType` is read where no `@import` binds it.
+ * @param {ts.TypeNode} node the type to write out
+ * @param {Map<string, string>} known what each name declared in the same file says
+ * @returns {string} its text
+ */
+const expandImportedNames = (node, known) => {
+	const start = node.getStart();
+	/** @type {[number, number, string][]} */
+	const edits = [];
+	/**
+	 * @param {ts.Node} child the node to walk
+	 * @returns {void}
+	 */
+	const visit = (child) => {
+		const name = ts.isTypeReferenceNode(child)
+			? child.typeName
+			: ts.isTypeQueryNode(child)
+				? child.exprName
+				: undefined;
+		if (name) {
+			/** @type {ts.EntityName} */
+			let head = name;
+			while (ts.isQualifiedName(head)) head = head.left;
+			const imported = resolveWrittenName(name, known);
+			if (imported) {
+				edits.push([
+					head.getStart() - start,
+					head.getEnd() - start,
+					`import("${schemaSpecifier(imported.specifier)}")${imported.member ? `.${imported.member}` : ""}`
+				]);
+			}
+		}
+		ts.forEachChild(child, visit);
+	};
+	visit(node);
+	let text = node.getText();
+	edits.sort((left, right) => right[0] - left[0]);
+	for (const [from, to, replacement] of edits) {
+		text = text.slice(0, from) + replacement + text.slice(to);
+	}
+	return text;
+};
+
+/**
  * A type's own source text, as a schema states it: prettier is free to wrap a
  * long one across lines, and the keyword is a single-line string.
  * @param {ts.TypeNode} node the type to write out
+ * @param {Map<string, string>=} known what each name declared in the same file says
  * @returns {string} its text
  */
-const toTsType = (node) =>
+const toTsType = (node, known = new Map()) =>
 	quoteImports(
-		node
-			.getText()
+		expandImportedNames(node, known)
 			.replace(/\s+/g, " ")
 			.replace(/([<(])\s+/g, "$1")
 			.replace(/\s+([>)])/g, "$1")
@@ -729,12 +853,15 @@ const resolveSpecifier = (specifier, from) => {
 	if (!specifier.startsWith(".")) return undefined;
 	const base = path.resolve(path.dirname(from), specifier);
 	for (const candidate of [
+		base,
 		`${base}.js`,
 		`${base}.ts`,
 		`${base}.d.ts`,
 		path.join(base, "index.js")
 	]) {
-		if (fs.existsSync(candidate)) return candidate;
+		if (fs.existsSync(candidate) && fs.statSync(candidate).isFile()) {
+			return candidate;
+		}
 	}
 	return undefined;
 };
@@ -852,6 +979,24 @@ const exportsSomethingCallable = (source) => {
 };
 
 /**
+ * @param {string} specifier the module a type names
+ * @param {string | undefined} member the export it names, or none for the module
+ * @param {boolean} isTypeOf whether it is the value, as `typeof` reads it
+ * @param {string} from the file naming it
+ * @returns {boolean} whether the schema should call it a function
+ */
+const namesCallableExport = (specifier, member, isTypeOf, from) => {
+	const file = resolveSpecifier(specifier, from);
+	if (!file) return false;
+	const source = parseFile(file);
+	if (!source) return false;
+	// `typeof import(…)` is the module itself, which is callable when what it
+	// exports is a class or a function.
+	if (!member) return isTypeOf ? exportsSomethingCallable(source) : false;
+	return isWrittenCallable(declaredTypeIn(source, member), source);
+};
+
+/**
  * @param {ts.TypeNode} node a type naming something in another file
  * @returns {boolean} whether the schema should call it a function
  */
@@ -861,21 +1006,11 @@ const namesCallable = (node) => {
 	if (!ts.isLiteralTypeNode(literal) || !ts.isStringLiteral(literal.literal)) {
 		return false;
 	}
-	const file = resolveSpecifier(
+	return namesCallableExport(
 		literal.literal.text,
+		node.qualifier ? node.qualifier.getText() : undefined,
+		Boolean(node.isTypeOf),
 		node.getSourceFile().fileName
-	);
-	if (!file) return false;
-	const source = parseFile(file);
-	if (!source) return false;
-	// `typeof import(…)` is the module itself, which is callable when what it
-	// exports is a class or a function.
-	if (!node.qualifier) {
-		return node.isTypeOf ? exportsSomethingCallable(source) : false;
-	}
-	return isWrittenCallable(
-		declaredTypeIn(source, node.qualifier.getText()),
-		source
 	);
 };
 
@@ -891,7 +1026,7 @@ const fromTypeNode = (node, known, spoken = 0) => {
 	// parentheses around it are part of what the schema states.
 	const callable = ts.isParenthesizedTypeNode(node) ? node.type : node;
 	if (ts.isFunctionTypeNode(callable) || ts.isConstructorTypeNode(callable)) {
-		return { instanceof: "Function", tsType: toTsType(node) };
+		return { instanceof: "Function", tsType: toTsType(node, known) };
 	}
 	if (ts.isParenthesizedTypeNode(node)) {
 		return fromTypeNode(node.type, known);
@@ -910,13 +1045,18 @@ const fromTypeNode = (node, known, spoken = 0) => {
 			);
 			const stated = fromDocumentationTags(tags);
 			const carries = description !== "" || Object.keys(stated).length > 0;
+			const body = wrapReference(described, carries);
 			return carries
 				? {
-						...(description ? { description } : {}),
+						...(description && { description }),
 						...stated,
-						...(tagsAreWholeType(stated)
-							? {}
-							: wrapReference(described, carries))
+						...(!tagsAreWholeType(stated) &&
+							// WHY: the branch's `@additionalProperties` keeps it open
+							// though the type names only the keys webpack reads.
+							(stated.additionalProperties === true &&
+							body.additionalProperties === false
+								? omit(body, ["additionalProperties"])
+								: body))
 					}
 				: described;
 		});
@@ -946,7 +1086,7 @@ const fromTypeNode = (node, known, spoken = 0) => {
 				}
 			: { anyOf: named };
 		return absent
-			? { ...union, undefinedAsNull: true, tsType: toTsType(node) }
+			? { ...union, undefinedAsNull: true, tsType: toTsType(node, known) }
 			: union;
 	}
 	if (ts.isArrayTypeNode(node)) {
@@ -992,13 +1132,13 @@ const fromTypeNode = (node, known, spoken = 0) => {
 			]);
 			return fromMembers(members, known, {});
 		}
-		return { type: "object", tsType: toTsType(node) };
+		return { type: "object", tsType: toTsType(node, known) };
 	}
 	if (ts.isTypeLiteralNode(node)) {
 		return fromMembers(node.members, known, {});
 	}
 	if (ts.isImportTypeNode(node)) {
-		const tsType = toTsType(node);
+		const tsType = toTsType(node, known);
 		return namesCallable(node)
 			? { instanceof: "Function", tsType }
 			: { type: "object", tsType };
@@ -1017,10 +1157,35 @@ const fromTypeNode = (node, known, spoken = 0) => {
 		if (name === "RegExp") return { instanceof: "RegExp", tsType: "RegExp" };
 		if (known.has(name)) return { $ref: `#/definitions/${name}` };
 		if (name === "Record") {
-			return { type: "object", tsType: toTsType(node) };
+			return { type: "object", tsType: toTsType(node, known) };
 		}
+		const imported = resolveWrittenName(node.typeName, known);
+		const tsType = toTsType(node, known);
 		// A name from outside the file, which the schema can only carry as text.
-		return { type: "object", tsType: toTsType(node) };
+		return imported &&
+			ts.isIdentifier(node.typeName) &&
+			namesCallableExport(
+				imported.specifier,
+				imported.member,
+				false,
+				node.getSourceFile().fileName
+			)
+			? { instanceof: "Function", tsType }
+			: { type: "object", tsType };
+	}
+	if (ts.isTypeQueryNode(node) && ts.isIdentifier(node.exprName)) {
+		const imported = resolveWrittenName(node.exprName, known);
+		if (imported) {
+			const tsType = toTsType(node, known);
+			return namesCallableExport(
+				imported.specifier,
+				imported.member,
+				true,
+				node.getSourceFile().fileName
+			)
+				? { instanceof: "Function", tsType }
+				: { type: "object", tsType };
+		}
 	}
 	switch (node.kind) {
 		case ts.SyntaxKind.StringKeyword:
@@ -1054,8 +1219,11 @@ const fromMembers = (members, known, head) => {
 	const required = [];
 	// WHY: an index signature says nothing a schema keyword does not, so what it
 	// holds is read from the `@additionalProperties` tag rather than from it.
+	// The tag alone keeps the object open, as a typedef's does, so the type can
+	// name only the keys webpack reads while validation still admits the rest.
 	/** @type {Schema | boolean | undefined} */
-	let additionalProperties = false;
+	let additionalProperties =
+		head.additionalProperties === true ? undefined : false;
 	for (const member of members) {
 		if (ts.isIndexSignatureDeclaration(member)) {
 			const valueType = /** @type {ts.TypeNode} */ (member.type);
@@ -1071,7 +1239,7 @@ const fromMembers = (members, known, head) => {
 			const { description, tags } = readJsDoc(member);
 			const value = fromTypeNode(valueType, known);
 			additionalProperties = {
-				...(description ? { description } : {}),
+				...(description && { description }),
 				...fromDocumentationTags(tags),
 				...wrapReference(value, Boolean(description))
 			};
@@ -1092,7 +1260,7 @@ const fromMembers = (members, known, head) => {
 		const stated = echoed ? {} : fromDocumentationTags(tags);
 		const carries = description !== "" || Object.keys(stated).length > 0;
 		properties[name] = applyTypeOnly({
-			...(description ? { description } : {}),
+			...(description && { description }),
 			...stated,
 			...wrapReference(value, carries)
 		});
@@ -1198,9 +1366,9 @@ const toObjectSchema = (head, properties, required, additionalProperties) => {
 	return {
 		...omit(head, ["required"]),
 		type: "object",
-		...(additionalProperties === undefined ? {} : { additionalProperties }),
-		...(named ? { properties } : {}),
-		...(required.length > 0 ? { required } : {})
+		...(additionalProperties !== undefined && { additionalProperties }),
+		...(named && { properties }),
+		...(required.length > 0 && { required })
 	};
 };
 
@@ -1234,7 +1402,7 @@ const fromPropertyTags = (propertyTags, known, head) => {
 		);
 		const description = echoed ? "" : written;
 		properties[name] = applyTypeOnly({
-			...(description ? { description } : {}),
+			...(description && { description }),
 			...wrapReference(value, description !== "")
 		});
 		if (!optional && !tag.isBracketed) required.push(name);
@@ -1298,10 +1466,10 @@ const typeScriptToSchema = (source, schemaOf = new Map()) => {
 			.split(path.sep)
 			.join("/");
 		const target = named
-			? `${path
+			? path
 					.relative(here || ".", named)
 					.split(path.sep)
-					.join("/")}`
+					.join("/")
 			: from;
 		return {
 			$ref: `${target.startsWith(".") ? target : `./${target}`}.json#/definitions/${exported.elements[0].name.text}`
@@ -1363,12 +1531,12 @@ const typeScriptToSchema = (source, schemaOf = new Map()) => {
 		const stated = omit(keywords, ["required"]);
 		const carries = description !== "" || Object.keys(stated).length > 0;
 		const schema = applyTypeOnly({
-			...(description ? { description } : {}),
+			...(description && { description }),
 			...stated,
 			...wrapReference(body, carries),
 			// WHY: a type the source names for the schema is what the schema says,
 			// where the type it is written as is what the module reads it by.
-			...(stated.tsType ? { tsType: stated.tsType } : {})
+			...(stated.tsType && { tsType: stated.tsType })
 		});
 		if (
 			type &&
@@ -1398,9 +1566,9 @@ const typeScriptToSchema = (source, schemaOf = new Map()) => {
 	}
 	const document = root
 		? {
-				...(Object.keys(definitions).length > 0 ? { definitions } : {}),
+				...(Object.keys(definitions).length > 0 && { definitions }),
 				title: rootName,
-				...(root.description ? { description: root.description } : {}),
+				...(root.description && { description: root.description }),
 				...wrapReference(omit(root, ["description"]), true)
 			}
 		: { definitions };

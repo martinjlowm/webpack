@@ -1,14 +1,29 @@
 "use strict";
 
 const path = require("path");
+const {
+	CHILD_MESSAGE_CALL,
+	CHILD_MESSAGE_END,
+	CHILD_MESSAGE_PRELOAD,
+	CHILD_MESSAGE_RPC_RESULT,
+	PARENT_MESSAGE_CLIENT_ERROR,
+	PARENT_MESSAGE_OK,
+	PARENT_MESSAGE_PRELOADED,
+	PARENT_MESSAGE_RPC,
+	decodeError
+} = require("../../lib/worker/protocol");
 const Worker = require("../../lib/worker/Worker");
 const WorkerPool = require("../../lib/worker/WorkerPool");
 
 const TARGET = path.resolve(__dirname, "../fixtures/worker-pool/worker.js");
+const OTHER = path.resolve(__dirname, "../fixtures/worker-pool/other.js");
 const BROKEN = path.resolve(__dirname, "../fixtures/worker-pool/broken.js");
 const SLOW = path.resolve(__dirname, "../fixtures/worker-pool/slow.js");
+const THEN = path.resolve(__dirname, "../fixtures/worker-pool/then.js");
 
 /** @typedef {import("../../lib/worker/WorkerPool").WorkerPoolOptions} WorkerPoolOptions */
+/** @typedef {import("../../lib/worker/protocol").CloneableValue} CloneableValue */
+/** @typedef {{ infoAfter: (ms: number) => { threadId: number } }} WorkerFixture */
 
 /**
  * @param {Partial<WorkerPoolOptions>=} options overrides
@@ -35,6 +50,21 @@ const waitFor = async (condition) => {
 	throw new Error("condition not met");
 };
 
+/**
+ * What `info` in the fixture reports on the calling thread.
+ * @returns {{ threadId: number, isMainThread: boolean }} the calling thread
+ */
+const callerThread = () => {
+	try {
+		const { threadId, isMainThread } = require("worker_threads");
+
+		return { threadId, isMainThread };
+	} catch (_err) {
+		// Node 10 without --experimental-worker; the fixture reports the same
+		return { threadId: 0, isMainThread: true };
+	}
+};
+
 const describeThreads = WorkerPool.isThreadingAvailable()
 	? describe
 	: describe.skip;
@@ -45,15 +75,15 @@ describe("WorkerPool", () => {
 			const pool = createPool({ max: 0 });
 
 			expect(await pool.run(TARGET, "add", [1, 2])).toBe(3);
-			const { threadId, isMainThread } = require("worker_threads");
 			const info = await pool.run(TARGET, "info", []);
 			// inline work runs on the caller's thread; under the Bun test
 			// runner that thread is a jest worker, so compare, do not assume 0.
-			expect(info).toEqual({ threadId, isMainThread });
+			expect(info).toEqual(callerThread());
 
 			await expect(pool.run(TARGET, "missing", [])).rejects.toThrow(
 				`${TARGET} has no export named missing`
 			);
+			// @ts-expect-error a function cannot be cloned
 			await expect(pool.run(TARGET, "add", [() => {}, 1])).rejects.toThrow(
 				/could not be cloned|can not be cloned/
 			);
@@ -83,13 +113,122 @@ describe("WorkerPool", () => {
 		it("passes values through without strictClone", async () => {
 			const pool = createPool({ max: 0, strictClone: false });
 			const fn = () => 1;
+			// @ts-expect-error without strictClone a function passes through
 			expect(await pool.run(TARGET, "echo", [fn])).toEqual([fn]);
 		});
 
-		it("rejects an invalid method instead of throwing", async () => {
+		// Bun has structuredClone but does not implement v8.Serializer.
+		const itV8 = process.versions.bun ? it.skip : it;
+		/**
+		 * @param {(pool: WorkerPool) => Promise<void>} fn what runs on an inline pool
+		 * @returns {Promise<void>} settled once the pool ended and structuredClone is back
+		 */
+		const withoutStructuredClone = async (fn) => {
+			const descriptor = Object.getOwnPropertyDescriptor(
+				global,
+				"structuredClone"
+			);
+			Object.defineProperty(global, "structuredClone", {
+				configurable: true,
+				value: undefined
+			});
+			const pool = createPool({ max: 0 });
+			try {
+				await fn(pool);
+			} finally {
+				if (descriptor) {
+					Object.defineProperty(global, "structuredClone", descriptor);
+				} else {
+					Reflect.deleteProperty(global, "structuredClone");
+				}
+				await pool.end();
+			}
+		};
+
+		itV8("preserves shared buffers without structuredClone", () =>
+			withoutStructuredClone(async (pool) => {
+				const buffer = new ArrayBuffer(8);
+				const view = new Uint8Array(buffer, 2, 4);
+				const result = /** @type {[ArrayBuffer, Uint8Array]} */ (
+					await pool.run(TARGET, "echo", [buffer, view])
+				);
+				expect(result[1].buffer === result[0]).toBe(true);
+				expect(result[1].byteOffset).toBe(2);
+				expect(result[1].byteLength).toBe(4);
+				expect(result[0]).not.toBe(buffer);
+			})
+		);
+
+		itV8(
+			"rejects a value whose getter throws once without structuredClone",
+			() =>
+				withoutStructuredClone(async (pool) => {
+					let reads = 0;
+					const value = {
+						get field() {
+							reads++;
+							if (reads === 1) throw new Error("first read");
+							return 2;
+						}
+					};
+					await expect(pool.run(TARGET, "echo", [value])).rejects.toThrow(
+						"first read"
+					);
+					expect(reads).toBe(1);
+				})
+		);
+
+		itV8("copies a SharedArrayBuffer view without structuredClone", () =>
+			withoutStructuredClone(async (pool) => {
+				const view = new Uint8Array(new SharedArrayBuffer(8), 2, 4);
+				view[0] = 7;
+				const result = /** @type {[Uint8Array]} */ (
+					await pool.run(TARGET, "echo", [view])
+				);
+				expect([...result[0]]).toEqual([7, 0, 0, 0]);
+				expect(result[0]).not.toBe(view);
+			})
+		);
+
+		it("rejects invalid task shapes instead of throwing", async () => {
 			const pool = createPool({ max: 0 });
 			const worker = new Worker(pool, TARGET);
 			await expect(worker.run("")).rejects.toThrow(TypeError);
+			await expect(worker.run({ method: "", args: [] })).rejects.toThrow(
+				TypeError
+			);
+			await expect(
+				worker.run(/** @type {EXPECTED_ANY} */ (null))
+			).rejects.toThrow(TypeError);
+			await expect(
+				worker.run({
+					method: "add",
+					args: /** @type {EXPECTED_ANY} */ ("not an array")
+				})
+			).rejects.toThrow(TypeError);
+			await expect(
+				worker.run(/** @type {EXPECTED_ANY} */ ({ method: "info" }))
+			).rejects.toThrow(/'task.args' must be an array/);
+			await expect(
+				worker.run(
+					{ method: "add", args: [1, 2] },
+					/** @type {EXPECTED_ANY} */ (null)
+				)
+			).rejects.toThrow(/'options' must be an object/);
+			await expect(
+				worker.run(
+					{ method: "add", args: [1, 2] },
+					/** @type {EXPECTED_ANY} */ ({ maxRetries: 0 })
+				)
+			).rejects.toThrow(/no supported fields/);
+			await expect(
+				// @ts-expect-error task mode takes at most one options argument
+				worker.run({ method: "add", args: [1, 2] }, {}, {})
+			).rejects.toThrow(/at most one options argument/);
+			const args = [1, 2];
+			const result = worker.run({ method: "add", args });
+			args[0] = 99;
+			expect(await result).toBe(3);
 			await pool.end();
 		});
 
@@ -128,13 +267,15 @@ describe("WorkerPool", () => {
 			const stringError = await pool
 				.run(TARGET, "throwString", [])
 				.catch((/** @type {ThrownValue} */ error) => error);
-			expect(/** @type {Error} */ (stringError).message).toMatch(/not an error/);
+			expect(/** @type {Error} */ (stringError).message).toMatch(
+				/not an error/
+			);
 			const plainError = await pool
 				.run(TARGET, "failWithFunction", [])
 				.catch((/** @type {ThrownValue} */ error) => error);
-			expect(
-				/** @type {Error & { code?: string }} */ (plainError).code
-			).toBe("E_BOOM");
+			expect(/** @type {Error & { code?: string }} */ (plainError).code).toBe(
+				"E_BOOM"
+			);
 			await pool.end();
 		});
 
@@ -150,6 +291,7 @@ describe("WorkerPool", () => {
 			const pool = createPool({ max: 0 });
 
 			const argsError = await pool
+				// @ts-expect-error a function cannot be cloned
 				.run(TARGET, "add", [() => {}, 1])
 				.catch((/** @type {ThrownValue} */ error) => error);
 			expect(argsError).toBeInstanceOf(WorkerJobCloneError);
@@ -167,7 +309,7 @@ describe("WorkerPool", () => {
 	describe("compiler.worker", () => {
 		it("runs calls directly on the main thread while experiments.threads is off", async () => {
 			const webpack = require("../../lib/webpack");
-			const { threadId } = require("worker_threads");
+			const { threadId } = callerThread();
 			const compiler = webpack({ entry: "data:text/javascript,1" });
 			const worker =
 				/** @type {import("../../lib/worker/Worker")<{ add: (a: number, b: number) => number, info: () => { threadId: number }, echo: <T>(...args: T[]) => T[] }>} */ (
@@ -178,9 +320,11 @@ describe("WorkerPool", () => {
 			expect(compiler.worker(TARGET)).toBe(worker);
 			expect(worker._pool.options.max).toBe(0);
 			expect(worker._pool.options.strictClone).toBe(false);
-			expect(await worker.run("add", 1, 2)).toBe(3);
-			expect((await worker.run("info")).threadId).toBe(threadId);
-			expect((await worker.run("echo", fn))[0]).toBe(fn);
+			expect(await worker.run({ method: "add", args: [1, 2] })).toBe(3);
+			expect((await worker.run({ method: "info", args: [] })).threadId).toBe(
+				threadId
+			);
+			expect((await worker.run({ method: "echo", args: [fn] }))[0]).toBe(fn);
 			await new Promise((resolve, reject) => {
 				compiler.close((err) => (err ? reject(err) : resolve(undefined)));
 			});
@@ -204,6 +348,8 @@ describe("WorkerPool", () => {
 				typeof os.availableParallelism === "function"
 					? os.availableParallelism()
 					: (os.cpus() || { length: 1 }).length;
+			// without worker_threads every pool runs inline
+			const threaded = WorkerPool.isThreadingAvailable();
 
 			/**
 			 * @param {import("../../declarations/WebpackOptions").Experiments["threads"]} threads options
@@ -219,18 +365,28 @@ describe("WorkerPool", () => {
 
 			const defaults = workerFor(true);
 			expect(defaults).toBeInstanceOf(Worker);
-			expect(defaults._pool.options.max).toBe(Math.max(cpus - 1, 0));
-			await defaults.warmup(1);
+			expect(defaults._pool.options.max).toBe(
+				threaded ? Math.max(cpus - 1, 0) : 0
+			);
+			await defaults._pool.warmup([TARGET], 1);
 			await defaults._pool.end();
 
 			const two = workerFor({ max: 2.5 });
-			expect(two._pool.options.max).toBe(2);
+			expect(two._pool.options.max).toBe(
+				threaded ? Math.min(2, Math.max(cpus - 1, 0)) : 0
+			);
 			await two._pool.end();
 
+			// like minimizer-webpack-plugin's `parallel`: never above cores - 1
+			const many = workerFor({ max: cpus + 8 });
+			expect(many._pool.options.max).toBe(threaded ? Math.max(cpus - 1, 0) : 0);
+			await many._pool.end();
+
 			const inline = workerFor({ max: 0 });
-			const { threadId, isMainThread } = require("worker_threads");
-			expect(await inline.run("info")).toEqual({ threadId, isMainThread });
-			await inline.release();
+			expect(await inline.run({ method: "info", args: [] })).toEqual(
+				callerThread()
+			);
+			await inline._pool.release();
 		});
 
 		it("accepts the reserved options argument and types the module exports", async () => {
@@ -244,6 +400,12 @@ describe("WorkerPool", () => {
 
 			expect(worker).toBeInstanceOf(Worker);
 			expect(await worker.run("add", 1, 2)).toBe(3);
+			expect(await worker.run("echo")).toEqual([]);
+			// quick mode has no options slot: an object is the first argument
+			expect(await worker.run("echo", { maxRetries: 0 })).toEqual([
+				{ maxRetries: 0 }
+			]);
+			expect(await worker.run({ method: "add", args: [1, 2] }, {})).toBe(3);
 
 			// the facade can name the module's exports for checked calls
 			const typed =
@@ -251,15 +413,41 @@ describe("WorkerPool", () => {
 					worker
 				);
 			expect(await typed.run("add", 1, 2)).toBe(3);
+			expect(await typed.run({ method: "add", args: [1, 2] })).toBe(3);
 
 			// exports may include constants; async methods unwrap their promise
-			const typedAsync =
-				/** @type {import("../../lib/worker/Worker")<{
+			const typedAsync = /** @type {import("../../lib/worker/Worker")<{
 					version: string,
 					addAsync: (a: number, b: number) => Promise<number>
-				}>} */ (worker);
-			expect(await typedAsync.run("addAsync", 1, 2)).toBe(3);
+				}>} */ (/** @type {unknown} */ (worker));
+			expect(await typedAsync.run({ method: "addAsync", args: [1, 2] })).toBe(
+				3
+			);
 			await worker._pool.end();
+		});
+
+		it("runs shutdown again on close after a failed close", async () => {
+			const webpack = require("../../lib/webpack");
+			const compiler = webpack({
+				entry: "data:text/javascript,1",
+				experiments: { threads: true }
+			});
+			let shutdowns = 0;
+			compiler.hooks.shutdown.tap("test", () => {
+				shutdowns++;
+				if (shutdowns === 1) throw new Error("shutdown failed");
+			});
+			/**
+			 * @returns {Promise<void>} settled with what close reported
+			 */
+			const close = () =>
+				new Promise((resolve, reject) => {
+					compiler.close((err) => (err ? reject(err) : resolve()));
+				});
+
+			await expect(close()).rejects.toThrow("shutdown failed");
+			await close();
+			expect(shutdowns).toBe(2);
 		});
 
 		it("runs shutdown once when close is called twice", async () => {
@@ -273,7 +461,7 @@ describe("WorkerPool", () => {
 				shutdowns++;
 			});
 			const worker = compiler.worker(TARGET);
-			await worker.run("add", 1, 2);
+			await worker.run({ method: "add", args: [1, 2] });
 			await Promise.all([
 				new Promise((resolve, reject) => {
 					compiler.close((err) => (err ? reject(err) : resolve(undefined)));
@@ -319,6 +507,43 @@ describe("WorkerPool", () => {
 			expect(compiler._getWorkerPool()).toBeUndefined();
 		});
 
+		it("keeps a worker created in a plugin's apply on the compiler's farm", async () => {
+			const webpack = require("../../lib/webpack");
+			/** @type {import("../../lib/worker/Worker") | undefined} */
+			let early;
+			const compiler = webpack({
+				entry: "data:text/javascript,1",
+				experiments: { threads: { max: 1 } },
+				plugins: [
+					{
+						apply(compiler) {
+							early = compiler.worker(TARGET);
+						}
+					}
+				]
+			});
+			const farm = /** @type {import("../../lib/worker/WorkerFarm")} */ (
+				compiler._workerFarm
+			);
+
+			expect(compiler.worker(TARGET)).toBe(early);
+			farm.setKeepAlive(true);
+			expect(
+				/** @type {import("../../lib/worker/Worker")} */ (early)._pool
+					._keepAlive
+			).toBe(true);
+			farm.setKeepAlive(false);
+			await new Promise((resolve, reject) => {
+				compiler.close((err) => (err ? reject(err) : resolve(undefined)));
+			});
+			await expect(
+				/** @type {import("../../lib/worker/Worker")} */ (early).run({
+					method: "add",
+					args: [1, 2]
+				})
+			).rejects.toThrow("The worker pool is ending");
+		});
+
 		it("does not end the root pool when a child compiler closes", async () => {
 			const webpack = require("../../lib/webpack");
 			const compiler = webpack({
@@ -326,7 +551,9 @@ describe("WorkerPool", () => {
 				experiments: { threads: true }
 			});
 			const worker = compiler.worker(TARGET);
-			const compilation = compiler.newCompilation(compiler.newCompilationParams());
+			const compilation = compiler.newCompilation(
+				compiler.newCompilationParams()
+			);
 			const child = compiler.createChildCompiler(
 				compilation,
 				"child",
@@ -339,7 +566,7 @@ describe("WorkerPool", () => {
 				child.close((err) => (err ? reject(err) : resolve(undefined)));
 			});
 			expect(child.worker(TARGET)).toBe(worker);
-			expect(await worker.run("add", 1, 2)).toBe(3);
+			expect(await worker.run({ method: "add", args: [1, 2] })).toBe(3);
 			await new Promise((resolve, reject) => {
 				compiler.close((err) => (err ? reject(err) : resolve(undefined)));
 			});
@@ -358,7 +585,7 @@ describe("WorkerPool", () => {
 			});
 
 			expect(compiler.worker(TARGET)).toBe(worker);
-			await expect(worker.run("add", 1, 2)).rejects.toThrow(
+			await expect(worker.run({ method: "add", args: [1, 2] })).rejects.toThrow(
 				"The worker pool is ending"
 			);
 		});
@@ -378,7 +605,7 @@ describe("WorkerPool", () => {
 				expect(compiler._workerFarm).toBeUndefined();
 				const worker = compiler.worker(TARGET);
 				expect(worker._pool.options.max).toBe(0);
-				expect(await worker.run("add", 1, 2)).toBe(3);
+				expect(await worker.run({ method: "add", args: [1, 2] })).toBe(3);
 				const stats = await new Promise((resolve, reject) => {
 					compiler.run((err, stats) => {
 						if (err) return reject(err);
@@ -415,7 +642,9 @@ describe("WorkerPool", () => {
 		};
 
 		afterEach(async () => {
-			await Promise.all(pools.splice(0).map((pool) => pool.end({ force: true })));
+			await Promise.all(
+				pools.splice(0).map((pool) => pool.end({ force: true }))
+			);
 		});
 
 		it("runs calls and propagates errors", async () => {
@@ -433,6 +662,18 @@ describe("WorkerPool", () => {
 			);
 			expect(error.message).toBe("boom");
 			expect(error.code).toBe("E_BOOM");
+			const typeError = /** @type {TypeError & { type?: string }} */ (
+				await pool.run(TARGET, "failType", []).catch((err) => err)
+			);
+			expect(typeError).toBeInstanceOf(TypeError);
+			expect(typeError.type).toBe("TypeError");
+			if (typeof global.AggregateError === "function") {
+				const aggregate = /** @type {AggregateError} */ (
+					await pool.run(TARGET, "failAggregate", []).catch((err) => err)
+				);
+				expect(aggregate).toBeInstanceOf(global.AggregateError);
+				expect(aggregate.message).toBe("aggregate");
+			}
 			const partial = /** @type {Error & { code?: string }} */ (
 				await pool.run(TARGET, "failWithFunction", []).catch((err) => err)
 			);
@@ -444,10 +685,66 @@ describe("WorkerPool", () => {
 			await expect(pool.run(TARGET, "returnFunction", [])).rejects.toThrow(
 				/could not be cloned|can not be cloned/
 			);
+			// @ts-expect-error a function cannot be cloned
 			await expect(pool.run(TARGET, "add", [() => {}, 1])).rejects.toThrow(
 				/could not be cloned|can not be cloned/
 			);
 			expect(await pool.run(TARGET, "add", [2, 3])).toBe(5);
+		});
+
+		it("uses call id zero for no-wait RPC and reports RPC errors", async () => {
+			const pool = createThreadPool({ max: 1 });
+			/** @type {[string, unknown[]][]} */
+			const calls = [];
+
+			expect(
+				await pool.runJob(TARGET, "rpcNoWaitOk", [], {
+					rpc: (method, args) => {
+						calls.push([method, args]);
+					}
+				})
+			).toBe("done");
+			expect(calls).toEqual([["noWait", [1]]]);
+
+			const error = /** @type {TypeError & { type?: string }} */ (
+				await pool
+					.runJob(TARGET, "rpcThrow", [], {
+						rpc: () => {
+							throw new TypeError("rpc");
+						}
+					})
+					.catch((err) => err)
+			);
+			expect(error).toBeInstanceOf(TypeError);
+			expect(error.type).toBe("TypeError");
+			expect(error.message).toBe("rpc");
+			await pool.end();
+		});
+
+		it("decodes an error without writing a getter-only message", () => {
+			class MessageGetterError extends Error {
+				constructor() {
+					super();
+				}
+
+				get message() {
+					return "original";
+				}
+			}
+			/** @type {EXPECTED_ANY} */ (global).MessageGetterError =
+				MessageGetterError;
+			try {
+				const error = decodeError([
+					"MessageGetterError",
+					"decoded",
+					undefined,
+					undefined
+				]);
+				expect(error).toBeInstanceOf(MessageGetterError);
+				expect(error.message).toBe("original");
+			} finally {
+				delete (/** @type {EXPECTED_ANY} */ (global).MessageGetterError);
+			}
 		});
 
 		it("bounds concurrency and queues the rest", async () => {
@@ -461,11 +758,17 @@ describe("WorkerPool", () => {
 		});
 
 		it("warms up a target count, retires idle workers and releases", async () => {
-			const pool = createThreadPool({ idleTimeout: 20 });
+			// a short timeout would let the first warm thread retire before the
+			// second is ready, so shorten it only once both are idle
+			const pool = createThreadPool({ idleTimeout: 1000 });
 			await pool.warmup([TARGET], 2);
 			expect(pool.stats.workers).toBe(2);
 			expect(pool.stats.idle).toBe(2);
 
+			// restart the idle timers with the short timeout
+			pool.setKeepAlive(true);
+			pool.options.idleTimeout = 20;
+			pool.setKeepAlive(false);
 			await waitFor(() => pool.stats.workers === 0);
 
 			await pool.warmup([TARGET], 1);
@@ -479,6 +782,14 @@ describe("WorkerPool", () => {
 			const pool = createThreadPool({ max: 1 });
 			await pool.warmup([SLOW], 0);
 			expect(pool.stats.workers).toBe(0);
+		});
+
+		it("preloads a module exporting then without calling it", async () => {
+			const pool = createThreadPool({ max: 1 });
+			await pool.warmup([THEN], 1);
+			expect(await pool.run(THEN, "echo", [42])).toBe(42);
+			expect(await pool.run(THEN, "then", [42])).toBe(43);
+			expect(pool.stats.spawned).toBe(1);
 		});
 
 		it("retires a released worker when its preload settles", async () => {
@@ -499,6 +810,31 @@ describe("WorkerPool", () => {
 			await expect(result).resolves.toBe(5);
 		});
 
+		it("keeps a job blocked until every awaited rpc settles", async () => {
+			const pool = createThreadPool({ max: 1, loaderParallelJobs: 1 });
+			const result = pool.runJob(TARGET, "rpcTwo", [], {
+				rpc: async (method) => {
+					// both are in flight before "fast" settles; "nested" then
+					// calls back into the full pool
+					await new Promise((resolve) =>
+						setTimeout(resolve, method === "fast" ? 10 : 50)
+					);
+					if (method === "fast") return 1;
+					return pool.run(TARGET, "add", [1, 2]);
+				}
+			});
+			/** @type {NodeJS.Timeout | undefined} */
+			let timer;
+			const stalled = new Promise((_resolve, reject) => {
+				timer = setTimeout(() => reject(new Error("stalled")), 2000);
+			});
+			try {
+				await expect(Promise.race([result, stalled])).resolves.toEqual([1, 3]);
+			} finally {
+				clearTimeout(timer);
+			}
+		});
+
 		it("dispatches a call queued while warming up", async () => {
 			const pool = createThreadPool({ max: 1 });
 			const warming = pool.warmup([SLOW], 1);
@@ -509,6 +845,8 @@ describe("WorkerPool", () => {
 
 		it("waits for a preload before ending", async () => {
 			const pool = createThreadPool({ max: 1 });
+			// Spawn first: the ending deadline must not race thread startup.
+			await pool.warmup([TARGET], 1);
 			const preloading = pool.warmup([SLOW], 1);
 			await pool.end();
 			await expect(preloading).resolves.toBeUndefined();
@@ -559,13 +897,141 @@ describe("WorkerPool", () => {
 			expect(pool.stats.workers).toBe(1);
 		});
 
-		it("rejects or replaces the calls of a thread that crashed", async () => {
-			const pool = createThreadPool({ max: 1 });
-			await expect(pool.run(TARGET, "crash", [])).rejects.toThrow(
-				/exited with code 3 during crash/
-			);
-			expect(pool.stats.crashed).toBe(1);
+		it("retries a crashed call, then runs it on the main thread", async () => {
+			/** @type {Error[]} */
+			const fallbacks = [];
+			const pool = createThreadPool({
+				max: 1,
+				onFallback: (error) => fallbacks.push(error)
+			});
+			expect(await pool.run(TARGET, "crash", [])).toBe("main thread");
+			// the first run and three retries
+			expect(pool.stats.crashed).toBe(4);
+			expect(fallbacks).toHaveLength(1);
+			expect(fallbacks[0].message).toMatch(/exited with code 3 during crash/);
 			expect(await pool.run(TARGET, "add", [1, 2])).toBe(3);
+			await pool.end();
+		});
+
+		it("answers from a retry when the next thread does not crash", async () => {
+			const marker = path.join(
+				require("os").tmpdir(),
+				`webpack-worker-pool-crash-${process.pid}-${Date.now()}`
+			);
+			const onFallback = jest.fn();
+			const pool = createThreadPool({ max: 1, onFallback });
+			try {
+				expect(await pool.run(TARGET, "crashOnce", [marker])).toBe("retried");
+				expect(pool.stats.crashed).toBe(1);
+				expect(onFallback).not.toHaveBeenCalled();
+			} finally {
+				try {
+					require("fs").unlinkSync(marker);
+				} catch (error) {
+					if (/** @type {NodeJS.ErrnoException} */ (error).code !== "ENOENT") {
+						throw error;
+					}
+				}
+				await pool.end();
+			}
+		});
+
+		it("runs a crashed call on the main thread at once with maxRetries 0", async () => {
+			const onFallback = jest.fn();
+			const pool = createThreadPool({ max: 1, maxRetries: 0, onFallback });
+			expect(await pool.run(TARGET, "crash", [])).toBe("main thread");
+			expect(pool.stats.crashed).toBe(1);
+			expect(onFallback).toHaveBeenCalledTimes(1);
+			await pool.end();
+		});
+
+		it("takes the retry policy of each call over the pool's", async () => {
+			const poolFallback = jest.fn();
+			const callFallback = jest.fn();
+			const pool = createThreadPool({ max: 1, onFallback: poolFallback });
+			expect(
+				await pool.runJob(TARGET, "crash", [], {
+					maxRetries: 0,
+					onFallback: callFallback
+				})
+			).toBe("main thread");
+			expect(pool.stats.crashed).toBe(1);
+			expect(callFallback).toHaveBeenCalledTimes(1);
+			expect(poolFallback).not.toHaveBeenCalled();
+			await pool.end();
+		});
+
+		it("ignores a main-thread call that settles after its thread exited", async () => {
+			const marker = path.join(
+				require("os").tmpdir(),
+				`webpack-worker-pool-rpc-crash-${process.pid}-${Date.now()}`
+			);
+			const pool = createThreadPool({ max: 1 });
+			/** @type {number[]} */
+			const blocked = [];
+			const counts = () => {
+				for (const worker of pool._workers) {
+					for (const call of worker.calls.values()) return call.blocked;
+				}
+				return -1;
+			};
+			try {
+				const value = await pool.runJob(TARGET, "rpcThenCrashOnce", [marker], {
+					rpc: (method, args) =>
+						new Promise((resolve) => {
+							setTimeout(() => {
+								blocked.push(counts());
+								resolve(0);
+							}, /** @type {number} */ (args[0]));
+						})
+				});
+				expect(value).toBe("retried");
+				expect(pool.stats.crashed).toBe(1);
+				// the retry's own call is still awaited when it settles
+				expect(blocked[blocked.length - 1]).toBe(1);
+			} finally {
+				try {
+					require("fs").unlinkSync(marker);
+				} catch (error) {
+					if (/** @type {NodeJS.ErrnoException} */ (error).code !== "ENOENT") {
+						throw error;
+					}
+				}
+				await pool.end();
+			}
+		});
+
+		it("still runs a crashed call on the main thread when its report throws", async () => {
+			const pool = createThreadPool({
+				max: 1,
+				maxRetries: 0,
+				onFallback: () => {
+					throw new Error("report failed");
+				}
+			});
+			expect(await pool.run(TARGET, "crash", [])).toBe("main thread");
+			expect(await pool.run(TARGET, "add", [1, 2])).toBe(3);
+			await pool.end();
+		});
+
+		it("does not retry a call that throws", async () => {
+			const onFallback = jest.fn();
+			const pool = createThreadPool({ max: 1, onFallback });
+			await expect(pool.run(TARGET, "fail", [])).rejects.toThrow();
+			expect(pool.stats.crashed).toBe(0);
+			expect(onFallback).not.toHaveBeenCalled();
+			await pool.end();
+		});
+
+		it("rejects a call whose thread crashes while the pool ends", async () => {
+			const onFallback = jest.fn();
+			const pool = createThreadPool({ max: 1, onFallback });
+			await pool.warmup([TARGET], 1);
+			const crashing = pool.run(TARGET, "crash", [50]);
+			const ending = pool.end();
+			await expect(crashing).rejects.toThrow(/exited with code 3 during crash/);
+			await ending;
+			expect(onFallback).not.toHaveBeenCalled();
 		});
 
 		it("rejects a missing export on a thread", async () => {
@@ -582,8 +1048,7 @@ describe("WorkerPool", () => {
 			const loader = pool.runJob(TARGET, "rpcAdd", [2, 3], {
 				rpc: (method, args) =>
 					method === "add"
-						? /** @type {number} */ (args[0]) +
-							/** @type {number} */ (args[1])
+						? /** @type {number} */ (args[0]) + /** @type {number} */ (args[1])
 						: undefined
 			});
 			expect(await plain).toBe(50);
@@ -591,13 +1056,91 @@ describe("WorkerPool", () => {
 			await pool.end();
 		});
 
+		it("runs calls with the same key on one thread", async () => {
+			const pool = createThreadPool({ max: 3 });
+			/** @type {Promise<CloneableValue>[]} */
+			const keyed = [];
+			for (let i = 0; i < 6; i++) {
+				keyed.push(pool.runJob(TARGET, "infoAfter", [20], { key: "a" }));
+			}
+			const infos = /** @type {{ threadId: number }[]} */ (
+				await Promise.all(keyed)
+			);
+			expect(new Set(infos.map((info) => info.threadId)).size).toBe(1);
+			// unkeyed calls still spread over the pool, the keyed thread included
+			/** @type {Promise<CloneableValue>[]} */
+			const burst = [];
+			for (let i = 0; i < 3; i++)
+				burst.push(pool.run(TARGET, "infoAfter", [50]));
+			const spread = /** @type {{ threadId: number }[]} */ (
+				await Promise.all(burst)
+			);
+			expect(new Set(spread.map((info) => info.threadId)).size).toBe(3);
+			await pool.end();
+		});
+
+		it("runs a keyed call from the main-thread handler of a job with its key", async () => {
+			const pool = createThreadPool({ max: 2 });
+			const value = await pool.runJob(TARGET, "rpcAdd", [2, 3], {
+				key: "a",
+				rpc: (method, args) => pool.runJob(TARGET, method, args, { key: "a" })
+			});
+			expect(value).toBe(5);
+			await pool.end();
+		});
+
+		it("rejects a call whose key function throws", async () => {
+			const pool = createThreadPool({ max: 1 });
+			const worker = new Worker(pool, TARGET, {
+				computeWorkerKey: () => {
+					throw new Error("no key");
+				}
+			});
+			/** @type {Promise<unknown> | undefined} */
+			let result;
+			expect(() => {
+				result = worker.run("add", 1, 2);
+			}).not.toThrow();
+			await expect(result).rejects.toThrow("no key");
+			await pool.end();
+		});
+
+		it("binds a key to another thread once its thread exits", async () => {
+			const pool = createThreadPool({ max: 1 });
+			const first = /** @type {{ threadId: number }} */ (
+				await pool.runJob(TARGET, "info", [], { key: "a" })
+			);
+			await pool.release();
+			const second = /** @type {{ threadId: number }} */ (
+				await pool.runJob(TARGET, "info", [], { key: "a" })
+			);
+			expect(second.threadId).not.toBe(first.threadId);
+			expect(await pool.runJob(TARGET, "info", [], { key: "a" })).toEqual(
+				second
+			);
+			await pool.end();
+		});
+
+		it("keeps a keyed thread from being replaced for another module", async () => {
+			const pool = createThreadPool({ max: 1 });
+			const first = /** @type {{ threadId: number }} */ (
+				await pool.runJob(TARGET, "info", [], { key: "a" })
+			);
+			for (let i = 0; i < 10; i++) await pool.run(TARGET, "add", [1, i]);
+			// a thread worn by one module is normally replaced for another one
+			await pool.run(OTHER, "info", []);
+			expect(await pool.runJob(TARGET, "info", [], { key: "a" })).toEqual(
+				first
+			);
+			expect(pool.stats.spawned).toBe(1);
+			await pool.end();
+		});
+
 		it("spreads concurrent loader jobs over the pool", async () => {
 			const pool = createThreadPool({ max: 4 });
 			const jobs = [];
 			for (let i = 0; i < 12; i++) {
-				jobs.push(
-					pool.runJob(TARGET, "info", [], { rpc: () => undefined })
-				);
+				jobs.push(pool.runJob(TARGET, "info", [], { rpc: () => undefined }));
 			}
 			const infos = await Promise.all(jobs);
 			/** @type {Map<number, number>} */
@@ -667,6 +1210,7 @@ describe("WorkerPool", () => {
 
 		it("rejects queued calls when ending", async () => {
 			const pool = createThreadPool({ max: 1 });
+			await pool.warmup([TARGET], 1);
 			const running = pool.run(TARGET, "sleep", [50]);
 			const queued = pool.run(TARGET, "add", [1, 2]);
 			const ending = pool.end();
@@ -677,6 +1221,7 @@ describe("WorkerPool", () => {
 
 		it("ends gracefully or forcefully", async () => {
 			const pool = createThreadPool({ max: 1 });
+			await pool.warmup([TARGET], 1);
 			const running = pool.run(TARGET, "sleep", [50]);
 			await pool.end();
 			expect(await running).toBe(50);
@@ -686,7 +1231,9 @@ describe("WorkerPool", () => {
 			const force = createThreadPool({ max: 1 });
 			const blocked = force.run(TARGET, "sleep", [5000]);
 			await force.end({ force: true });
-			await expect(blocked).rejects.toThrow(/exited with code \d+ during sleep/);
+			await expect(blocked).rejects.toThrow(
+				/exited with code \d+ during sleep/
+			);
 		});
 	});
 
@@ -741,143 +1288,964 @@ describe("WorkerPool", () => {
 				port2.once("close", resolve);
 			});
 
+		it("keeps the documented numeric tags", () => {
+			expect([
+				CHILD_MESSAGE_CALL,
+				CHILD_MESSAGE_END,
+				CHILD_MESSAGE_PRELOAD,
+				CHILD_MESSAGE_RPC_RESULT,
+				PARENT_MESSAGE_OK,
+				PARENT_MESSAGE_CLIENT_ERROR,
+				PARENT_MESSAGE_PRELOADED,
+				PARENT_MESSAGE_RPC
+			]).toEqual([1, 2, 3, 4, 0, 1, 2, 3]);
+		});
+
 		it("answers preload and call messages over a port", async () => {
 			const { port2, next } = createChild();
 
-			port2.postMessage({ type: "preload", id: 1, modules: [TARGET] });
-			expect(await next()).toEqual({ type: "preloaded", id: 1, ok: true });
-			port2.postMessage({
-				type: "job",
-				id: 2,
-				module: TARGET,
-				method: "add",
-				args: [1, 2],
-				rpc: false
-			});
-			expect(await next()).toEqual({
-				type: "response",
-				id: 2,
-				ok: true,
-				value: 3
-			});
-			port2.postMessage({ type: "close" });
+			port2.postMessage([CHILD_MESSAGE_PRELOAD, 1, [TARGET]]);
+			expect(await next()).toEqual([PARENT_MESSAGE_PRELOADED, 1, true]);
+			port2.postMessage([CHILD_MESSAGE_CALL, 2, TARGET, "add", [1, 2], false]);
+			expect(await next()).toEqual([PARENT_MESSAGE_OK, 2, 3]);
+			port2.postMessage([CHILD_MESSAGE_END]);
 			await closed(port2);
 		});
 
 		it("routes rpc calls to the main thread", async () => {
 			const { port2, next } = createChild();
 
-			port2.postMessage({
-				type: "job",
-				id: 2,
-				module: TARGET,
-				method: "rpcAdd",
-				args: [2, 3],
-				rpc: true
-			});
+			port2.postMessage([
+				CHILD_MESSAGE_CALL,
+				2,
+				TARGET,
+				"rpcAdd",
+				[2, 3],
+				true
+			]);
 			const rpc = /** @type {RpcMessage} */ (await next());
-			expect(rpc).toMatchObject({
-				type: "rpc",
-				jobId: 2,
-				method: "add",
-				args: [2, 3]
-			});
-			port2.postMessage({
-				type: "rpc-result",
-				jobId: 2,
-				callId: rpc.callId,
-				ok: true,
-				value: 5
-			});
-			expect(await next()).toEqual({
-				type: "response",
-				id: 2,
-				ok: true,
-				value: 5
-			});
-			port2.postMessage({ type: "close" });
+			expect(rpc[0]).toBe(PARENT_MESSAGE_RPC);
+			expect(rpc[1]).toBe(2);
+			expect(rpc[3]).toBe("add");
+			expect(rpc[4]).toEqual([2, 3]);
+			port2.postMessage([CHILD_MESSAGE_RPC_RESULT, 2, rpc[2], true, 5]);
+			expect(await next()).toEqual([PARENT_MESSAGE_OK, 2, 5]);
+			port2.postMessage([CHILD_MESSAGE_END]);
 			await closed(port2);
+		});
+
+		it("routes a no-wait rpc with call id zero", async () => {
+			const { port2, next } = createChild();
+
+			port2.postMessage([
+				CHILD_MESSAGE_CALL,
+				2,
+				TARGET,
+				"rpcNoWaitOk",
+				[],
+				true
+			]);
+			expect(await next()).toEqual([PARENT_MESSAGE_RPC, 2, 0, "noWait", [1]]);
+			expect(await next()).toEqual([PARENT_MESSAGE_OK, 2, "done"]);
+			port2.postMessage([CHILD_MESSAGE_END]);
+			await closed(port2);
+		});
+
+		it("rejects malformed parent messages", async () => {
+			const { child, port2 } = createChild();
+
+			await expect(
+				child.receive(/** @type {EXPECTED_ANY} */ (null))
+			).rejects.toThrow("Unexpected request");
+			await expect(
+				child.receive(/** @type {EXPECTED_ANY} */ ([999]))
+			).rejects.toThrow(/Unexpected request/);
+			child.close();
+			port2.close();
 		});
 
 		it("drops a pending rpc when its arguments cannot be cloned", async () => {
 			const { child, port2, next } = createChild();
 
-			port2.postMessage({
-				type: "job",
-				id: 2,
-				module: TARGET,
-				method: "rpcCloneFail",
-				args: [],
-				rpc: true
-			});
+			port2.postMessage([
+				CHILD_MESSAGE_CALL,
+				2,
+				TARGET,
+				"rpcCloneFail",
+				[],
+				true
+			]);
 			const response = /** @type {ErrorResponseMessage} */ (await next());
-			expect(response).toMatchObject({ type: "response", id: 2, ok: false });
-			expect(response.error.message).toMatch(/could not be cloned|can not be cloned/);
 			expect(child._rpc.size).toBe(0);
-			port2.postMessage({ type: "close" });
+			port2.postMessage([CHILD_MESSAGE_END]);
 			await closed(port2);
+			expect(response[0]).toBe(PARENT_MESSAGE_CLIENT_ERROR);
+			expect(response[1]).toBe(2);
+			expect(typeof response[2]).toBe("string");
+			expect(response[3]).toMatch(/could not be cloned|can not be cloned/);
+			expect(typeof response[4]).toBe("string");
+			expect(response[4]).toContain("\n");
 		});
 
 		it("does not throw from a fire-and-forget rpc with cloned arguments", async () => {
 			const { child, port2, next } = createChild();
 
-			port2.postMessage({
-				type: "job",
-				id: 2,
-				module: TARGET,
-				method: "rpcNoWaitCloneFail",
-				args: [],
-				rpc: true
-			});
-			expect(await next()).toEqual({
-				type: "response",
-				id: 2,
-				ok: true,
-				value: "sent"
-			});
+			port2.postMessage([
+				CHILD_MESSAGE_CALL,
+				2,
+				TARGET,
+				"rpcNoWaitCloneFail",
+				[],
+				true
+			]);
+			expect(await next()).toEqual([PARENT_MESSAGE_OK, 2, "sent"]);
 			expect(child._rpc.size).toBe(0);
-			port2.postMessage({ type: "close" });
+			port2.postMessage([CHILD_MESSAGE_END]);
 			await closed(port2);
 		});
 
 		it("rejects pending rpc calls when the job finishes", async () => {
 			const { child, port2, next } = createChild();
 
-			port2.postMessage({
-				type: "job",
-				id: 2,
-				module: TARGET,
-				method: "rpcPending",
-				args: [],
-				rpc: true
-			});
-			expect(await next()).toMatchObject({ type: "rpc", jobId: 2 });
-			expect(await next()).toEqual({
-				type: "response",
-				id: 2,
-				ok: true,
-				value: "pending"
-			});
+			port2.postMessage([
+				CHILD_MESSAGE_CALL,
+				2,
+				TARGET,
+				"rpcPending",
+				[],
+				true
+			]);
+			const rpc = /** @type {RpcMessage} */ (await next());
+			expect(rpc[0]).toBe(PARENT_MESSAGE_RPC);
+			expect(rpc[1]).toBe(2);
+			expect(await next()).toEqual([PARENT_MESSAGE_OK, 2, "pending"]);
 			expect(child._rpc.size).toBe(0);
-			port2.postMessage({ type: "close" });
+			port2.postMessage([CHILD_MESSAGE_END]);
 			await closed(port2);
 		});
 
 		it("rejects pending rpc calls when the port closes", async () => {
 			const { child, port2, next } = createChild();
 
-			port2.postMessage({
-				type: "job",
-				id: 2,
-				module: TARGET,
-				method: "rpcHold",
-				args: [],
-				rpc: true
-			});
-			expect(await next()).toMatchObject({ type: "rpc", jobId: 2 });
+			port2.postMessage([CHILD_MESSAGE_CALL, 2, TARGET, "rpcHold", [], true]);
+			const rpc = /** @type {RpcMessage} */ (await next());
+			expect(rpc[0]).toBe(PARENT_MESSAGE_RPC);
+			expect(rpc[1]).toBe(2);
 			child.close();
 			expect(child._rpc.size).toBe(0);
 			await closed(port2);
+		});
+
+		it("releases a port that cannot close, so its thread can exit", () => {
+			const unref = jest.fn();
+			const port = /** @type {MessagePort} */ (
+				/** @type {unknown} */ ({ on: () => {}, unref })
+			);
+			const WorkerChild = require("../../lib/worker/WorkerChild");
+			new WorkerChild(port, 1).close();
+			expect(unref).toHaveBeenCalledTimes(1);
+		});
+	});
+
+	describeThreads("reuse", () => {
+		/** @typedef {import("../../lib/worker/Worker")<{ info: () => { threadId: number } }>} InfoWorker */
+
+		/**
+		 * @param {number} ms milliseconds
+		 * @returns {Promise<void>} settled after `ms`
+		 */
+		const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+		/**
+		 * @param {import("../../lib/Compiler")} compiler the compiler
+		 * @returns {Promise<void>} settled when the build finished
+		 */
+		const run = (compiler) =>
+			new Promise((resolve, reject) => {
+				compiler.run((err) => (err ? reject(err) : resolve()));
+			});
+
+		/**
+		 * @param {import("../../lib/Compiler")} compiler the compiler
+		 * @returns {Promise<void>} settled when the compiler closed
+		 */
+		const close = (compiler) =>
+			new Promise((resolve, reject) => {
+				compiler.close((err) => (err ? reject(err) : resolve()));
+			});
+
+		/**
+		 * A compiler whose build calls two worker modules with a gap between them.
+		 * @param {(compiler: import("../../lib/Compiler")) => Promise<void>} task runs in processAssets
+		 * @returns {import("../../lib/Compiler")} the compiler
+		 */
+		const createCompiler = (task) => {
+			const { createFsFromVolume, Volume } = require("memfs");
+			const webpack =
+				/** @type {typeof import("../../lib/webpack") & typeof import("webpack")} */ (
+					require("webpack")
+				);
+			const compiler = webpack({
+				entry: "data:text/javascript,1",
+				experiments: { threads: { max: 1 } },
+				plugins: [
+					{
+						apply(compiler) {
+							compiler.hooks.thisCompilation.tap("test", (compilation) => {
+								compilation.hooks.processAssets.tapPromise("test", () =>
+									task(compiler)
+								);
+							});
+						}
+					}
+				]
+			});
+			compiler.outputFileSystem =
+				/** @type {import("../../").OutputFileSystem} */ (
+					/** @type {unknown} */ (createFsFromVolume(new Volume()))
+				);
+			return compiler;
+		};
+
+		it.each([
+			{ max: 0, crash: false },
+			{ max: 1, crash: false },
+			{ max: 1, crash: true }
+		])(
+			"preserves buffers shared by views at max $max with crash $crash",
+			async ({ max, crash }) => {
+				const compiler = createCompiler(async (compiler) => {
+					const worker = compiler.worker(TARGET);
+					const buffer = new ArrayBuffer(16);
+					const view = new Uint8Array(buffer, 4, 4);
+					const result =
+						/** @type {{ buffer: ArrayBuffer, view: Uint8Array, dataView: DataView, bufferView: Uint8Array, observed: number }} */ (
+							await worker.run(
+								"mutateBufferViews",
+								buffer,
+								view,
+								new DataView(buffer, 4, 4),
+								Buffer.from(buffer, 4, 4),
+								crash
+							)
+						);
+					expect(result.observed).toBe(42);
+					for (const clonedView of [
+						result.view,
+						result.dataView,
+						result.bufferView
+					]) {
+						expect(clonedView.buffer).toBe(result.buffer);
+						expect(clonedView.byteOffset).toBe(4);
+						expect(clonedView.byteLength).toBe(4);
+					}
+					expect(result.view).toBeInstanceOf(Uint8Array);
+					expect(result.bufferView).toBeInstanceOf(Uint8Array);
+					result.view[1] = 43;
+					expect(result.dataView.getUint8(1)).toBe(43);
+					expect(result.bufferView[1]).toBe(43);
+					expect(new Uint8Array(result.buffer)[5]).toBe(43);
+					expect(result.buffer).not.toBe(buffer);
+					expect([...view]).toEqual([0, 0, 0, 0]);
+				});
+				compiler.options.experiments.threads = { max };
+				compiler.hooks.infrastructureLog.tap("test", () => true);
+				try {
+					await run(compiler);
+				} finally {
+					await close(compiler);
+				}
+			}
+		);
+
+		it.each([0, 1])(
+			"preserves errors with unreadable fields without retries at max %i",
+			async (max) => {
+				const compiler = createCompiler(async (compiler) => {
+					const worker = compiler.worker(TARGET);
+					const pool = worker._pool;
+					const first = await worker.run("info");
+					const before = pool.stats;
+					for (const withFunction of [false, true]) {
+						await expect(
+							worker.run("failWithGetter", withFunction)
+						).rejects.toMatchObject({
+							message: "original failure",
+							code: "E_TASK",
+							after: "preserved"
+						});
+					}
+					expect(await worker.run("info")).toEqual(first);
+					expect(pool.stats.crashed).toBe(before.crashed);
+					expect(pool.stats.spawned).toBe(before.spawned);
+					expect(pool.stats.completed - before.completed).toBe(3);
+				});
+				compiler.options.experiments.threads = { max };
+				const fallback = jest.fn();
+				compiler.hooks.infrastructureLog.tap("test", (origin, type) => {
+					if (origin === "WorkerFarm" && type === "error") fallback();
+					return true;
+				});
+				try {
+					await run(compiler);
+					expect(fallback).not.toHaveBeenCalled();
+				} finally {
+					await close(compiler);
+				}
+			}
+		);
+
+		it.each([0, 1])(
+			"runs methods from a module exporting then at max %i",
+			async (max) => {
+				const compiler = createCompiler(async (compiler) => {
+					const worker = compiler.worker(THEN);
+					expect(
+						await Promise.all([worker.run("echo", 42), worker.run("then", 42)])
+					).toEqual([42, 43]);
+					expect(await worker.run("echo", 7)).toBe(7);
+					expect(await worker.run("then", 7)).toBe(8);
+				});
+				compiler.options.experiments.threads = { max };
+				try {
+					await run(compiler);
+				} finally {
+					await close(compiler);
+				}
+			}
+		);
+
+		it("keys calls with computeWorkerKey and does not share a keyed facade", async () => {
+			/** @type {{ threadId: number }[]} */
+			const infos = [];
+			/** @type {Worker<WorkerFixture>[]} */
+			const facades = [];
+			const compiler = createCompiler(async (compiler) => {
+				const computeWorkerKey = (
+					/** @type {string} */ _method,
+					/** @type {CloneableValue[]} */ ...args
+				) => (args[0] === 20 ? "slow" : undefined);
+				/** @type {Worker<WorkerFixture>} */
+				const keyed = compiler.worker(TARGET, { computeWorkerKey });
+				facades.push(keyed, compiler.worker(TARGET, { computeWorkerKey }));
+				facades.push(compiler.worker(TARGET), compiler.worker(TARGET));
+				const calls = [];
+				for (let i = 0; i < 4; i++) calls.push(keyed.run("infoAfter", 20));
+				infos.push(...(await Promise.all(calls)));
+			});
+			compiler.options.experiments.threads = { max: 2 };
+			try {
+				await run(compiler);
+				expect(new Set(infos.map((info) => info.threadId)).size).toBe(1);
+				expect(facades[0]).not.toBe(facades[1]);
+				expect(facades[2]).toBe(facades[3]);
+			} finally {
+				await close(compiler);
+			}
+		});
+
+		it("logs a crashed call that ran on the main thread and finishes the build", async () => {
+			/** @type {unknown} */
+			let result;
+			const compiler = createCompiler(async (compiler) => {
+				result = await compiler
+					.worker(TARGET)
+					.run({ method: "crash", args: [] });
+			});
+			compiler.options.experiments.threads = { max: 1 };
+			/** @type {string[]} */
+			const errors = [];
+			compiler.hooks.infrastructureLog.tap("test", (origin, type, args) => {
+				if (type === "error")
+					errors.push(`${origin}: ${(args || []).join(" ")}`);
+				return true;
+			});
+			try {
+				await run(compiler);
+				expect(result).toBe("main thread");
+				expect(errors).toHaveLength(1);
+				expect(errors[0]).toMatch(
+					/^WorkerFarm: Worker \d+ exited with code 3 during crash.*; the call ran on the main thread instead$/
+				);
+			} finally {
+				await close(compiler);
+			}
+		});
+
+		it("waits for a fallback call before closing from its error log", async () => {
+			/** @type {string[]} */
+			const events = [];
+			/** @type {Promise<void> | undefined} */
+			let closing;
+			const compiler = createCompiler(async (compiler) => {
+				expect(await compiler.worker(TARGET).run("crash")).toBe("main thread");
+				events.push("task settled");
+			});
+			compiler.options.experiments.threads = { max: 1 };
+			compiler.hooks.infrastructureLog.tap("test", (origin, type) => {
+				if (origin === "WorkerFarm" && type === "error") {
+					closing = close(compiler).then(() => {
+						events.push("closed");
+					});
+				}
+				return true;
+			});
+			try {
+				await run(compiler);
+				await closing;
+				expect(events).toEqual(["task settled", "closed"]);
+			} finally {
+				await close(compiler);
+			}
+		});
+
+		it("keeps idle threads alive while on and lets them retire when off", async () => {
+			const pool = createPool({ max: 1, idleTimeout: 20 });
+			try {
+				pool.setKeepAlive(true);
+				const first = /** @type {{ threadId: number }} */ (
+					await pool.run(TARGET, "info")
+				);
+				await sleep(100);
+				expect(pool.stats.workers).toBe(1);
+				const second = /** @type {{ threadId: number }} */ (
+					await pool.run(OTHER, "info")
+				);
+				expect(second.threadId).toBe(first.threadId);
+				expect(pool.stats.spawned).toBe(1);
+				pool.setKeepAlive(false);
+				await waitFor(() => pool.stats.workers === 0);
+			} finally {
+				await pool.end({ force: true });
+			}
+		});
+
+		it("releases only the idle threads that ran nothing since the mark", async () => {
+			const pool = createPool({ max: 2 });
+			try {
+				await pool.warmup([TARGET], 2);
+				expect(pool.stats.workers).toBe(2);
+				// nothing ran: no thread is known to be surplus
+				pool.releaseUnused();
+				expect(pool.stats.workers).toBe(2);
+				await pool.run(TARGET, "add", [1, 2]);
+				pool.releaseUnused();
+				await waitFor(() => pool.stats.workers === 1);
+				pool.markUnused();
+				pool.releaseUnused();
+				expect(pool.stats.workers).toBe(1);
+				expect(pool.stats.spawned).toBe(2);
+			} finally {
+				await pool.end({ force: true });
+			}
+		});
+
+		it("stops keeping threads alive once watching closes", async () => {
+			const compiler = createCompiler(async (compiler) => {
+				await compiler.worker(TARGET).run({ method: "add", args: [1, 2] });
+			});
+			const farm = /** @type {import("../../lib/worker/WorkerFarm")} */ (
+				compiler._workerFarm
+			);
+			try {
+				/** @type {import("../../lib/watch/Watching") | undefined} */
+				let watching;
+				await new Promise((resolve, reject) => {
+					watching = compiler.watch({}, (err) =>
+						err ? reject(err) : resolve(undefined)
+					);
+				});
+				// still watching: kept alive for the next rebuild
+				expect(farm._keepAlive).toBe(true);
+				await new Promise((resolve) =>
+					/** @type {import("../../lib/watch/Watching")} */ (watching).close(
+						() => resolve(undefined)
+					)
+				);
+				expect(farm._keepAlive).toBe(false);
+			} finally {
+				await close(compiler);
+			}
+		});
+
+		it("gives every task of a build the same threads, whatever the gaps", async () => {
+			/** @type {number[]} */
+			const threadIds = [];
+			const compiler = createCompiler(async (compiler) => {
+				const worker = /** @type {InfoWorker} */ (compiler.worker(TARGET));
+				// an idle gap longer than the timeout must not cost a respawn
+				worker._pool.options.idleTimeout = 20;
+				threadIds.push(
+					(await worker.run({ method: "info", args: [] })).threadId
+				);
+				await sleep(100);
+				const other = /** @type {InfoWorker} */ (compiler.worker(OTHER));
+				threadIds.push(
+					(await other.run({ method: "info", args: [] })).threadId
+				);
+			});
+			try {
+				await run(compiler);
+				const pool = /** @type {import("../../lib/worker/WorkerPool")} */ (
+					compiler._getWorkerPool()
+				);
+				expect(new Set(threadIds).size).toBe(1);
+				expect(pool.stats.spawned).toBe(1);
+				// after `done` the idle timer runs again
+				await waitFor(() => pool.stats.workers === 0);
+			} finally {
+				await close(compiler);
+			}
+		});
+	});
+
+	describeThreads("shared pool", () => {
+		/**
+		 * @param {import("../../declarations/WebpackOptions").WebpackOptions=} options extra options
+		 * @returns {import("../../lib/Compiler")} the compiler
+		 */
+		const createThreaded = (options) => {
+			const webpack = require("../../lib/webpack");
+			return /** @type {import("../../lib/Compiler")} */ (
+				webpack({
+					entry: "data:text/javascript,1",
+					experiments: { threads: { max: 1 } },
+					...options
+				})
+			);
+		};
+
+		/**
+		 * @param {import("../../lib/Compiler")} compiler the compiler
+		 * @returns {Promise<void>} settled when it closed
+		 */
+		const close = (compiler) =>
+			new Promise((resolve, reject) => {
+				compiler.close((err) => (err ? reject(err) : resolve()));
+			});
+
+		it("gives every compiler of the process one pool, ended by the last close", async () => {
+			const a = createThreaded();
+			const b = createThreaded();
+			const pool = a.worker(TARGET)._pool;
+
+			expect(b.worker(TARGET)._pool).toBe(pool);
+			await close(a);
+			// the other compiler still runs on the shared threads
+			expect(pool.ending).toBe(false);
+			expect(await b.worker(TARGET).run({ method: "add", args: [1, 2] })).toBe(
+				3
+			);
+			await close(b);
+			expect(pool.ending).toBe(true);
+			// a new compiler starts a fresh pool
+			const c = createThreaded();
+			expect(c.worker(TARGET)._pool).not.toBe(pool);
+			await close(c);
+		});
+
+		it("grows the shared max to the largest compiler's and keeps threads while any builds", async () => {
+			const a = createThreaded();
+			const b = createThreaded({ experiments: { threads: { max: 2 } } });
+			const pool = a.worker(TARGET)._pool;
+			b.worker(TARGET);
+			const cores = Math.max(
+				(typeof require("os").availableParallelism === "function"
+					? require("os").availableParallelism()
+					: (require("os").cpus() || { length: 1 }).length) - 1,
+				0
+			);
+
+			expect(pool.options.max).toBe(Math.min(2, cores));
+			const farmA = /** @type {import("../../lib/worker/WorkerFarm")} */ (
+				a._workerFarm
+			);
+			const farmB = /** @type {import("../../lib/worker/WorkerFarm")} */ (
+				b._workerFarm
+			);
+			farmA.setKeepAlive(true);
+			farmB.setKeepAlive(false);
+			expect(pool._keepAlive).toBe(true);
+			farmA.setKeepAlive(false);
+			expect(pool._keepAlive).toBe(false);
+			await close(a);
+			await close(b);
+		});
+
+		it("keeps an inline compiler (max: 0) off the shared threads", async () => {
+			const a = createThreaded();
+			const inline = createThreaded({ experiments: { threads: { max: 0 } } });
+
+			expect(inline.worker(TARGET)._pool).not.toBe(a.worker(TARGET)._pool);
+			expect(inline.worker(TARGET)._pool.options.max).toBe(0);
+			await close(a);
+			await close(inline);
+		});
+
+		it("runs a MultiCompiler on at most max threads in total", async () => {
+			const { createFsFromVolume, Volume } = require("memfs");
+			const webpack = require("../../lib/webpack");
+			/**
+			 * @param {string} name the config name
+			 * @returns {import("../../declarations/WebpackOptions").WebpackOptions} the config
+			 */
+			const config = (name) => ({
+				name,
+				entry: "data:text/javascript,1",
+				experiments: { threads: { max: 2 } },
+				plugins: [
+					{
+						/**
+						 * @param {import("../../lib/Compiler")} compiler the compiler
+						 */
+						apply(compiler) {
+							compiler.hooks.thisCompilation.tap("test", (compilation) => {
+								compilation.hooks.processAssets.tapPromise("test", async () => {
+									const worker = compiler.worker(TARGET);
+									await Promise.all(
+										[1, 2, 3, 4].map((n) =>
+											worker.run({ method: "sleep", args: [n * 5] })
+										)
+									);
+								});
+							});
+						}
+					}
+				]
+			});
+			const multi = webpack([config("a"), config("b"), config("c")]);
+			for (const compiler of multi.compilers) {
+				compiler.outputFileSystem =
+					/** @type {import("../../").OutputFileSystem} */ (
+						/** @type {unknown} */ (createFsFromVolume(new Volume()))
+					);
+			}
+			const pool = multi.compilers[0].worker(TARGET)._pool;
+			await new Promise((resolve, reject) => {
+				multi.run((err) => (err ? reject(err) : resolve(undefined)));
+			});
+
+			for (const compiler of multi.compilers) {
+				expect(compiler.worker(TARGET)._pool).toBe(pool);
+			}
+			expect(pool.stats.spawned).toBeLessThanOrEqual(pool.options.max);
+			await new Promise((resolve, reject) => {
+				multi.close((err) => (err ? reject(err) : resolve(undefined)));
+			});
+			expect(pool.ending).toBe(true);
+		});
+	});
+
+	describeThreads("numWorkers", () => {
+		/** @typedef {import("../../lib/worker/Worker")<{ info: () => { threadId: number, isMainThread: boolean } }>} InfoWorker */
+
+		const os = require("os");
+
+		const cores = Math.max(
+			// eslint-disable-next-line n/no-unsupported-features/node-builtins
+			(typeof os.availableParallelism === "function"
+				? // eslint-disable-next-line n/no-unsupported-features/node-builtins
+					os.availableParallelism()
+				: (os.cpus() || { length: 1 }).length) - 1,
+			0
+		);
+		const itWithCores = cores > 0 ? it : it.skip;
+
+		/**
+		 * @param {number} ms milliseconds
+		 * @returns {Promise<void>} settled after `ms`
+		 */
+		const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+		/**
+		 * @param {import("../../declarations/WebpackOptions").WebpackOptions=} options extra options
+		 * @param {((compiler: import("../../lib/Compiler")) => Promise<void>)=} task runs in processAssets
+		 * @returns {import("../../lib/Compiler")} the compiler
+		 */
+		const createCompiler = (options, task) => {
+			const { createFsFromVolume, Volume } = require("memfs");
+			const webpack = require("../../lib/webpack");
+			const compiler = /** @type {import("../../lib/Compiler")} */ (
+				webpack({
+					entry: "data:text/javascript,1",
+					plugins: task
+						? [
+								{
+									/**
+									 * @param {import("../../lib/Compiler")} compiler the compiler
+									 */
+									apply(compiler) {
+										compiler.hooks.thisCompilation.tap(
+											"test",
+											(compilation) => {
+												compilation.hooks.processAssets.tapPromise("test", () =>
+													task(compiler)
+												);
+											}
+										);
+									}
+								}
+							]
+						: [],
+					...options
+				})
+			);
+			compiler.outputFileSystem =
+				/** @type {import("../../").OutputFileSystem} */ (
+					/** @type {unknown} */ (createFsFromVolume(new Volume()))
+				);
+			return compiler;
+		};
+
+		/**
+		 * @param {import("../../lib/Compiler")} compiler the compiler
+		 * @returns {Promise<void>} settled when it closed
+		 */
+		const close = (compiler) =>
+			new Promise((resolve, reject) => {
+				compiler.close((err) => (err ? reject(err) : resolve()));
+			});
+
+		itWithCores("runs on threads without experiments.threads", async () => {
+			const compiler = createCompiler();
+			try {
+				const threaded = /** @type {InfoWorker} */ (
+					compiler.worker(TARGET, { numWorkers: 1 })
+				);
+				const inline = /** @type {InfoWorker} */ (compiler.worker(TARGET));
+
+				expect(threaded).not.toBe(inline);
+				expect(compiler.worker(TARGET, { numWorkers: 1 })).toBe(threaded);
+				expect(
+					(await threaded.run({ method: "info", args: [] })).isMainThread
+				).toBe(false);
+				expect(await inline.run({ method: "info", args: [] })).toEqual(
+					callerThread()
+				);
+				expect(
+					await /** @type {InfoWorker} */ (
+						compiler.worker(TARGET, { numWorkers: 0 })
+					).run({ method: "info", args: [] })
+				).toEqual(callerThread());
+				// the configured pool is still the inline one
+				expect(compiler._getWorkerPool()).toBe(inline._pool);
+			} finally {
+				await close(compiler);
+			}
+		});
+
+		itWithCores(
+			"shares the threads of compilers with experiments.threads",
+			async () => {
+				const forced = createCompiler();
+				const configured = createCompiler({
+					experiments: { threads: { max: 1 } }
+				});
+				try {
+					const pool = configured.worker(TARGET)._pool;
+
+					expect(forced.worker(TARGET, { numWorkers: 1 })._pool).toBe(pool);
+					// configured threads ignore numWorkers
+					expect(configured.worker(TARGET, { numWorkers: 4 })._pool).toBe(pool);
+					expect(pool.options.max).toBe(1);
+					await close(configured);
+					expect(pool.ending).toBe(false);
+				} finally {
+					await close(configured);
+					await close(forced);
+				}
+			}
+		);
+
+		itWithCores(
+			"keeps the threads for the build and retires them after",
+			async () => {
+				/** @type {number[]} */
+				const threadIds = [];
+				const compiler = createCompiler(undefined, async (compiler) => {
+					const worker = /** @type {InfoWorker} */ (
+						compiler.worker(TARGET, { numWorkers: 1 })
+					);
+					// created mid-build: the gap must not cost a respawn
+					worker._pool.options.idleTimeout = 20;
+					threadIds.push(
+						(await worker.run({ method: "info", args: [] })).threadId
+					);
+					await sleep(100);
+					const other = /** @type {InfoWorker} */ (
+						compiler.worker(OTHER, { numWorkers: 1 })
+					);
+					threadIds.push(
+						(await other.run({ method: "info", args: [] })).threadId
+					);
+				});
+				try {
+					await new Promise((resolve, reject) => {
+						compiler.run((err) => (err ? reject(err) : resolve(undefined)));
+					});
+					const pool = compiler.worker(TARGET, { numWorkers: 1 })._pool;
+
+					expect(new Set(threadIds).size).toBe(1);
+					expect(pool.stats.spawned).toBe(1);
+					await waitFor(() => pool.stats.workers === 0);
+				} finally {
+					await close(compiler);
+				}
+			}
+		);
+
+		itWithCores("keeps the threads between watch rebuilds", async () => {
+			const compiler = createCompiler(undefined, async (compiler) => {
+				await compiler
+					.worker(TARGET, { numWorkers: 1 })
+					.run({ method: "add", args: [1, 2] });
+			});
+			try {
+				/** @type {import("../../lib/watch/Watching") | undefined} */
+				let watching;
+				await new Promise((resolve, reject) => {
+					watching = compiler.watch({}, (err) =>
+						err ? reject(err) : resolve(undefined)
+					);
+				});
+				const pool = compiler.worker(TARGET, { numWorkers: 1 })._pool;
+
+				expect(pool._keepAlive).toBe(true);
+				await new Promise((resolve) =>
+					/** @type {import("../../lib/watch/Watching")} */ (watching).close(
+						() => resolve(undefined)
+					)
+				);
+				expect(pool._keepAlive).toBe(false);
+			} finally {
+				await close(compiler);
+			}
+		});
+
+		it("rejects an invalid numWorkers", async () => {
+			const compiler = createCompiler();
+			try {
+				expect(() =>
+					compiler.worker(TARGET, {
+						numWorkers: /** @type {number} */ (/** @type {unknown} */ ("2"))
+					})
+				).toThrow(/numWorkers/);
+				expect(() => compiler.worker(TARGET, { numWorkers: -1 })).toThrow(
+					/numWorkers/
+				);
+			} finally {
+				await close(compiler);
+			}
+		});
+	});
+
+	describeThreads("recycling", () => {
+		/** @typedef {{ threadId: number }} Info */
+
+		/**
+		 * Idle threads stay alive, so a slow spawn (Deno) cannot retire the
+		 * thread a test expects to be reused.
+		 * @param {Partial<WorkerPoolOptions>} options pool options
+		 * @returns {WorkerPool} the pool
+		 */
+		const createKeptPool = (options) => {
+			const pool = createPool(options);
+			pool.setKeepAlive(true);
+			return pool;
+		};
+
+		/**
+		 * @param {WorkerPool} pool the pool
+		 * @param {string} module the module
+		 * @param {number} times how many calls, one after another
+		 * @returns {Promise<number[]>} the thread of each call
+		 */
+		const infoTimes = async (pool, module, times) => {
+			/** @type {number[]} */
+			const threadIds = [];
+			for (let i = 0; i < times; i++) {
+				threadIds.push(
+					/** @type {Info} */ (await pool.run(module, "info")).threadId
+				);
+			}
+			return threadIds;
+		};
+
+		it("replaces a thread worn by one module for a call of another at max", async () => {
+			const pool = createKeptPool({ max: 1, idleTimeout: 1 });
+			try {
+				const [first] = await infoTimes(pool, TARGET, 8);
+				const other = /** @type {Info} */ (await pool.run(OTHER, "info"));
+
+				expect(other.threadId).not.toBe(first);
+				expect(pool.stats.spawned).toBe(2);
+				expect(pool.stats.workers).toBe(1);
+			} finally {
+				await pool.end({ force: true });
+			}
+		});
+
+		it("reuses a thread that ran few calls of another module", async () => {
+			const pool = createKeptPool({ max: 1, idleTimeout: 1 });
+			try {
+				const [first] = await infoTimes(pool, TARGET, 3);
+				const other = /** @type {Info} */ (await pool.run(OTHER, "info"));
+
+				expect(other.threadId).toBe(first);
+				expect(pool.stats.spawned).toBe(1);
+			} finally {
+				await pool.end({ force: true });
+			}
+		});
+
+		it("replaces a worn thread for a loader job of another module at max", async () => {
+			const pool = createKeptPool({ max: 1, idleTimeout: 1 });
+			try {
+				const [first] = await infoTimes(pool, TARGET, 8);
+				const other = /** @type {Info} */ (
+					await pool.runJob(OTHER, "info", [], { rpc: () => undefined })
+				);
+
+				expect(other.threadId).not.toBe(first);
+				expect(pool.stats.spawned).toBe(2);
+			} finally {
+				await pool.end({ force: true });
+			}
+		});
+
+		it("lets a worn thread finish its preload before replacing it", async () => {
+			const pool = createKeptPool({ max: 1, idleTimeout: 1 });
+			try {
+				const [first] = await infoTimes(pool, TARGET, 7);
+				// the preload reaches the thread while its eighth call runs, so
+				// the thread is idle with the preload in flight once that settles
+				const eighth = pool.run(TARGET, "info");
+				const warming = pool.warmup([SLOW], 1);
+				const other = /** @type {Info} */ (await pool.run(OTHER, "info"));
+
+				await eighth;
+
+				await expect(warming).resolves.toBeUndefined();
+				expect(other.threadId).not.toBe(first);
+				expect(pool.stats.spawned).toBe(2);
+			} finally {
+				await pool.end({ force: true });
+			}
+		});
+
+		it("starts a thread below max and keeps the worn one for its module", async () => {
+			const pool = createKeptPool({ max: 2, idleTimeout: 1 });
+			try {
+				const [first] = await infoTimes(pool, TARGET, 8);
+				const other = /** @type {Info} */ (await pool.run(OTHER, "info"));
+				const again = /** @type {Info} */ (await pool.run(TARGET, "info"));
+
+				expect(other.threadId).not.toBe(first);
+				expect(again.threadId).toBe(first);
+				expect(pool.stats.spawned).toBe(2);
+			} finally {
+				await pool.end({ force: true });
+			}
 		});
 	});
 });
