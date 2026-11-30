@@ -60,7 +60,7 @@ thread-loader is a pitch loader: it borrows `loader-runner`'s pitch/normal order
 - a custom `inputFileSystem` / memfs (the module falls back to the main thread)
 - a `readResource` hook for the module's initial resource (the module falls back to the main thread; source maps use the main-thread hook)
 - functions or symbols inside loader options
-- passing a function to `this._module`, `this._compilation` or `this._compiler`, such as a hook tap (the module falls back to the main thread)
+- passing one of the loader's own functions (not one it got from them), a symbol or a class instance to `this._module`, `this._compilation` or `this._compiler`, such as a hook tap (the module falls back to the main thread)
 
 `this.emitFile` throws a clear error. If the job itself cannot be structured-cloned, the module falls back to the main thread before any loader starts; a loader result that cannot be cloned fails the build instead of running the chain twice.
 
