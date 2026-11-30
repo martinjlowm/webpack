@@ -1199,21 +1199,50 @@ describe("WorkerPool", () => {
 			await pool.end();
 		});
 
-		it("spreads concurrent loader jobs over the pool", async () => {
-			const pool = createThreadPool({ max: 4 });
+		/**
+		 * @param {WorkerPool} pool the pool
+		 * @param {number} count jobs to run at once
+		 * @param {string} method the fixture method
+		 * @param {CloneableValue[]} args its arguments
+		 * @returns {Promise<Map<number, number>>} jobs per thread id
+		 */
+		const runLoaderJobs = async (pool, count, method, args) => {
 			const jobs = [];
-			for (let i = 0; i < 12; i++) {
-				jobs.push(pool.runJob(TARGET, "info", [], { rpc: () => undefined }));
+			for (let i = 0; i < count; i++) {
+				jobs.push(pool.runJob(TARGET, method, args, { rpc: () => undefined }));
 			}
-			const infos = await Promise.all(jobs);
 			/** @type {Map<number, number>} */
 			const perThread = new Map();
-			for (const info of infos) {
+			for (const info of await Promise.all(jobs)) {
 				const { threadId } = /** @type {{ threadId: number }} */ (info);
 				perThread.set(threadId, (perThread.get(threadId) || 0) + 1);
 			}
-			expect(perThread.size).toBe(4);
-			for (const count of perThread.values()) expect(count).toBe(3);
+			return perThread;
+		};
+
+		it("keeps a few cheap loader jobs on one thread", async () => {
+			const pool = createThreadPool({ max: 4 });
+			const perThread = await runLoaderJobs(pool, 12, "info", []);
+			// Another thread would cost more to start than the jobs take
+			expect(perThread.size).toBe(1);
+			expect(pool.stats.spawned).toBe(1);
+			await pool.end();
+		});
+
+		it("queues a loader job on a thread that is still preloading", async () => {
+			const pool = createThreadPool({ max: 4 });
+			const warm = pool.warmup([TARGET], 1);
+			const perThread = await runLoaderJobs(pool, 4, "info", []);
+			await warm;
+			expect(perThread.size).toBe(1);
+			expect(pool.stats.spawned).toBe(1);
+			await pool.end();
+		});
+
+		it("grows the pool when loader jobs outweigh a thread's warm-up", async () => {
+			const pool = createThreadPool({ max: 4 });
+			const perThread = await runLoaderJobs(pool, 60, "busyInfo", [40]);
+			expect(perThread.size).toBeGreaterThan(1);
 			await pool.end();
 		});
 

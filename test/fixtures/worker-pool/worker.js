@@ -15,6 +15,15 @@ module.exports.info = () => {
 };
 
 // Sleeps a little and reports the thread, so calls overlap.
+// Holds the thread for `ms` like a CPU-bound loader, then reports where it ran
+module.exports.busyInfo = (context, ms) => {
+	const end = Date.now() + ms;
+	while (Date.now() < end) {
+		// spin
+	}
+	return module.exports.info();
+};
+
 module.exports.infoAfter = async (ms) => {
 	await new Promise((resolve) => setTimeout(resolve, ms));
 	return module.exports.info();
