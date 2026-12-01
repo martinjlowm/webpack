@@ -1221,12 +1221,20 @@ describe("WorkerPool", () => {
 		};
 
 		it("keeps a few cheap loader jobs on one thread", async () => {
+			// A frozen clock times every job and the thread start as instant, so
+			// a slow or loaded machine can't make the jobs look costly
+			const now = Date.now();
+			const clock = jest.spyOn(Date, "now").mockReturnValue(now);
 			const pool = createThreadPool({ max: 4 });
-			const perThread = await runLoaderJobs(pool, 12, "info", []);
-			// Another thread would cost more to start than the jobs take
-			expect(perThread.size).toBe(1);
-			expect(pool.stats.spawned).toBe(1);
-			await pool.end();
+			try {
+				const perThread = await runLoaderJobs(pool, 12, "info", []);
+				// Another thread would cost more to start than the jobs take
+				expect(perThread.size).toBe(1);
+				expect(pool.stats.spawned).toBe(1);
+			} finally {
+				clock.mockRestore();
+				await pool.end();
+			}
 		});
 
 		it("queues a loader job on a thread that is still preloading", async () => {
