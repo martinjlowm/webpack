@@ -140,6 +140,9 @@
       "cspell --cache --no-must-find-files"
     ]
   },
+  "resolutions": {
+    "**/micromark-extension-math/katex": "^0.18.2"
+  },
   "dependencies": {
     "@types/estree": "^1.0.8",
     "@types/json-schema": "^7.0.15",
@@ -197,7 +200,7 @@
     "fast-check": "^4.11.0",
     "file-loader": "^6.0.0",
     "fork-ts-checker-webpack-plugin": "^9.0.2",
-    "glob": "^13.0.6",
+    "glob": "^14.0.6",
     "globals": "^17.6.0",
     "hash-wasm": "^4.9.0",
     "html-loader": "^5.1.0",

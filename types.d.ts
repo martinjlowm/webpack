@@ -340,9 +340,9 @@ declare interface AggressiveSplittingPluginOptions {
 }
 type AnalyzableForm =
 	"import" | "url" | "url-runtime" | "url-inline" | "wasm" | "wasm-relative";
-type AnyLoaderContext = NormalModuleLoaderContext<any> &
-	LoaderRunnerMutableContext<any> &
-	LoaderRunnerReadonlyContext<any, LoaderData> &
+type AnyLoaderContext = NormalModuleLoaderContext<never> &
+	LoaderRunnerMutableContext<never> &
+	LoaderRunnerReadonlyContext<never, LoaderData> &
 	LoaderPluginLoaderContext &
 	HotModuleReplacementPluginLoaderContext;
 
@@ -5472,6 +5472,37 @@ declare interface Configuration {
 	 */
 	watchOptions?: WatchOptions;
 }
+declare interface ConfigurationArgv {
+	[index: string]: ConfigurationArgvValue;
+	env: exports.ConfigurationEnv;
+}
+type ConfigurationArgvValue =
+	| undefined
+	| string
+	| number
+	| boolean
+	| RegExp
+	| exports.ConfigurationEnv
+	| Value[];
+type ConfigurationEnvValue =
+	undefined | string | boolean | { [index: string]: ConfigurationEnvValue };
+
+/**
+ * Function style configuration, called with the `--env` values and CLI arguments.
+ * A configuration may name narrower types for them, as the arguments it expects.
+ */
+declare interface ConfigurationFactoryDefineConfigObject_1<
+	E = exports.ConfigurationEnv,
+	A = ConfigurationArgv
+> {
+	(env: E, argv: A): MaybePromise<Configuration | MultiConfiguration>;
+}
+declare interface ConfigurationFactoryDefineConfigObject_2<
+	E = exports.ConfigurationEnv,
+	A = ConfigurationArgv
+> {
+	(env: E, argv: A): MaybePromise<Configuration | MultiConfiguration>;
+}
 type ConnectionState =
 	boolean | typeof CIRCULAR_CONNECTION | typeof TRANSITIVE_ONLY;
 declare class ConstDependency extends NullDependency {
@@ -7656,6 +7687,7 @@ declare class CssSourceProcessor<TState = undefined> extends SourceProcessor<
 	CssVisitorMap<TState>
 > {
 	constructor();
+	static EditContext: typeof EditContext;
 	static PrintContext: typeof PrintContext;
 	static declineDeferredWrites: (
 		text: string,
@@ -7696,16 +7728,52 @@ declare abstract class CssSyntaxPath {
 	stop(): void;
 
 	/**
-	 * Print the current node as `text` in place of what the printer writes; on a
-	 * walk that prints nothing, or on a comment, it does nothing. What holds the
-	 * node then prints its children's text as they printed, without the rewrites.
+	 * Sets a declaration's, at-rule's or function's name, or a dimension's
+	 * unit, which later reads return and the print writes.
 	 */
-	replace(text: string): void;
+	setName(name: string, n?: number): void;
 
 	/**
-	 * Print nothing for the current node, as `replace("")`.
+	 * Sets a token's value, as `value` reads it: text for an ident, string,
+	 * hash, url or delim, a number for a number, percentage or dimension.
 	 */
-	remove(): void;
+	setValue(value: string | number, n?: number): void;
+
+	/**
+	 * Sets or clears a declaration's `important`; a token's type flags follow
+	 * from its text.
+	 */
+	setFlag(flag: number, on: boolean, n?: number): void;
+
+	/**
+	 * CSS nodes have no text beyond their name and value, so this throws.
+	 */
+	setText(part: number, text: string, n?: number): void;
+
+	/**
+	 * Puts nodes where the node is, text parsed as what the field holding it
+	 * takes; the walk visits them, and the node leaves the tree.
+	 */
+	replaceWith(
+		replacement: string | number | (string | number)[],
+		n?: number
+	): number[];
+
+	/**
+	 * Inserts nodes just before or after the node, or at the end of one of its
+	 * fields; the walk visits them.
+	 */
+	insert(
+		where: number | "before" | "after",
+		nodes: string | number | (string | number)[],
+		n?: number
+	): number[];
+
+	/**
+	 * Takes the node out of the tree; it reads as before until its top-level
+	 * node is printed.
+	 */
+	remove(n?: number): void;
 
 	/**
 	 * A top-level rule and a comment have none; a hash within a declaration is
@@ -8191,25 +8259,25 @@ declare interface DeferredWrite {
 type DefineConfigInput =
 	| Configuration
 	| MultiConfiguration
-	| ((
-			env: Record<string, any>,
-			argv: Record<string, any>
-	  ) => MaybePromise<Configuration | MultiConfiguration>)
-	| ((
-			env: Record<string, any>,
-			argv: Record<string, any>
-	  ) => MaybePromise<Configuration | MultiConfiguration>)[]
+	| ConfigurationFactoryDefineConfigObject_1<
+			exports.ConfigurationEnv,
+			ConfigurationArgv
+	  >
+	| ConfigurationFactoryDefineConfigObject_1<
+			exports.ConfigurationEnv,
+			ConfigurationArgv
+	  >[]
 	| Promise<
 			| Configuration
 			| MultiConfiguration
-			| ((
-					env: Record<string, any>,
-					argv: Record<string, any>
-			  ) => MaybePromise<Configuration | MultiConfiguration>)
-			| ((
-					env: Record<string, any>,
-					argv: Record<string, any>
-			  ) => MaybePromise<Configuration | MultiConfiguration>)[]
+			| ConfigurationFactoryDefineConfigObject_1<
+					exports.ConfigurationEnv,
+					ConfigurationArgv
+			  >
+			| ConfigurationFactoryDefineConfigObject_1<
+					exports.ConfigurationEnv,
+					ConfigurationArgv
+			  >[]
 	  >;
 declare class DefinePlugin {
 	/**
@@ -9620,6 +9688,277 @@ type EcmaVersion =
 	| 2025
 	| 2026
 	| "latest";
+
+/**
+ * The edits a language's `path` makes, alike in every language: nodes put in
+ * place of one, beside it or at the end of a field, or taken out, and the walk
+ * taking each edit up as Babel's does. The language gives the tree's reads and
+ * writes and its walk's steps as an {@link EditableTree}.
+ */
+declare class EditContext {
+	constructor(tree: EditableTree, parents: number[]);
+	tree: EditableTree;
+	parents: number[];
+	marks: null | Uint8Array;
+	holders: null | Int32Array;
+
+	/**
+	 * Forgets the walk's edits, at its start and end.
+	 */
+	reset(): void;
+	error(message: string): Error;
+	describe(node: number): string;
+
+	/**
+	 * Reads where the walk is with every node, on its first edit: the nodes it
+	 * left behind are done, the ones it is inside entered, and each node's
+	 * holder read off the tree.
+	 */
+	start(): void;
+	holderOf(node: number): number;
+	isPrinted(node: number): boolean;
+	isWalking(node: number): boolean;
+	isLeft(node: number): boolean;
+
+	/**
+	 * Reads the nodes a parse added, ids `first` to `last`: the columns grow
+	 * to hold them, and each one's children are its.
+	 */
+	added(first: number, last: number): void;
+	checkNode(node: number): void;
+
+	/**
+	 * Throws where the output holds the node, or some of it, already.
+	 */
+	checkWritable(node: number, own?: boolean): void;
+	locate(node: number): { container: number; field: number; index: number };
+	replaceWith(
+		replacement: string | number | (string | number)[],
+		node: number
+	): number[];
+	insert(
+		where: number | "before" | "after",
+		nodes: string | number | (string | number)[],
+		node: number
+	): number[];
+	remove(node: number): void;
+
+	/**
+	 * Walks the items an edit left in a field that the walk has not reached,
+	 * for a language whose own walk goes on once edits begin, reading the
+	 * marks: the items are read again where an edit adds to the node meanwhile.
+	 */
+	walkRest(
+		node: number,
+		field: number,
+		walk: (item: number, index: number) => void
+	): void;
+
+	/**
+	 * Marks a node the walk enters, or with `done` leaves, once edits begin.
+	 */
+	mark(node: number, done: boolean): void;
+
+	/**
+	 * Where the first edit leaves the walk, thrown to unwind it so that
+	 * {@link resume} takes it up again.
+	 */
+	unwind(
+		node: number,
+		exiting: boolean,
+		descends: boolean
+	): { node: number; exiting: boolean; descends: boolean };
+	isUnwind(thrown: unknown): boolean;
+
+	/**
+	 * Takes the walk up again from the root, after {@link unwind}: the nodes it
+	 * was inside are resumed past their `enter` visitors, as the marks read.
+	 */
+	resume(): void;
+}
+type EditPlace = "end" | "before" | "after" | "replace";
+
+/**
+ * What a language's tree and walk give the edits {@link EditContext} makes:
+ * where a node stands, its fields written, text parsed into nodes, and the
+ * walk's steps, which the context takes over once a visitor edits.
+ */
+declare interface EditableTree {
+	/**
+	 * the language, which opens every error
+	 */
+	language: string;
+
+	/**
+	 * whether the print writes children out as the walk reaches them, so nodes added just behind it are walked before it goes on
+	 */
+	ordered?: boolean;
+
+	/**
+	 * the node the walk started at
+	 */
+	root: () => number;
+
+	/**
+	 * the highest node id, nodes counting from `1`
+	 */
+	size: () => number;
+
+	/**
+	 * whether an id names a node of the tree
+	 */
+	isNode: (node: number) => boolean;
+
+	/**
+	 * the node's children in walk order, as edits left them
+	 */
+	childrenOf: (node: number) => number[];
+
+	/**
+	 * the node's type, for an error
+	 */
+	typeName: (node: number) => string;
+
+	/**
+	 * a `Field`'s name, for an error
+	 */
+	fieldName: (field: number) => string;
+
+	/**
+	 * whether the node's field holds a list, throwing where its type has no such field
+	 */
+	isList: (container: number, field: number) => boolean;
+
+	/**
+	 * whether the field may hold no node
+	 */
+	isOptional: (container: number, field: number) => boolean;
+
+	/**
+	 * where the node stands in the container: its field and index, `-1` in a single-node field
+	 */
+	locate: (
+		container: number,
+		node: number
+	) => undefined | { field: number; index: number };
+
+	/**
+	 * the field's items, `0` for a hole
+	 */
+	itemsOf: (container: number, field: number) => number[];
+
+	/**
+	 * writes nodes in place of `removeCount` items from `index`, `-1` for a single-node field
+	 */
+	write: (
+		container: number,
+		field: number,
+		index: number,
+		removeCount: number,
+		items: number[]
+	) => void;
+
+	/**
+	 * parses text into nodes added to the tree, as what the field takes
+	 */
+	parse: (
+		container: number,
+		field: number,
+		text: string,
+		offset: number
+	) => number[];
+
+	/**
+	 * throws where the field would not hold `after`, `added` being the nodes the edit brings in
+	 */
+	check: (
+		container: number,
+		field: number,
+		added: number[],
+		after: number[],
+		emptied: boolean
+	) => void;
+
+	/**
+	 * where nodes an edit puts in a field stand in the input, for a language that orders children by it
+	 */
+	offsetOf?: (
+		container: number,
+		field: number,
+		near: number,
+		place: EditPlace
+	) => number;
+
+	/**
+	 * the moved nodes now stand at `offset`
+	 */
+	moved?: (nodes: number[], offset: number) => void;
+
+	/**
+	 * the node holding one the walk never visits, such as an HTML attribute
+	 */
+	holderOf?: (node: number) => number;
+
+	/**
+	 * once the output holds the node, or with `own` some of its own text, until when it could be edited
+	 */
+	written?: (node: number, own: boolean) => null | string;
+
+	/**
+	 * the node whose visitors fire
+	 */
+	current: () => number;
+
+	/**
+	 * whether they are `exit` visitors
+	 */
+	exiting: () => boolean;
+
+	/**
+	 * whether the walk prints
+	 */
+	printing: () => boolean;
+
+	/**
+	 * whether the walk stopped and prints nothing
+	 */
+	halted: () => boolean;
+
+	/**
+	 * the first edit: the walk hands over to {@link EditContext.resume}
+	 */
+	began: () => void;
+
+	/**
+	 * fires the node's `enter` visitors where it `visits`, returning whether the walk descends
+	 */
+	enter: (node: number, index: number, visits: boolean) => boolean;
+
+	/**
+	 * the node's `enter` visitors are done and it is still in the tree
+	 */
+	entered?: (node: number, descends: boolean) => void;
+
+	/**
+	 * whether a print walks what the node holds where its visitors do not descend into it
+	 */
+	opens?: (node: number) => boolean;
+
+	/**
+	 * fires the node's `exit` visitors where it `visits`
+	 */
+	exit: (node: number, index: number, visits: boolean) => void;
+
+	/**
+	 * prints the node, once the walk is done with it
+	 */
+	print: (node: number, index: number) => void;
+
+	/**
+	 * keeps where the walk is for a nested walk of added nodes, returning what puts it back
+	 */
+	suspend: () => () => void;
+}
 type Effect = EffectUse | EffectBasic;
 
 /**
@@ -13376,7 +13715,6 @@ declare interface HtmlEntryInfo {
 		| "modulepreload";
 	css?: boolean;
 	chunkName?: string;
-	noscript?: boolean;
 }
 type HtmlFaviconIcon =
 	| string
@@ -13581,16 +13919,16 @@ type HtmlNodePath<T = number, S = undefined> = Omit<
 			PartOf<
 				R,
 				{
-					"1": never;
-					"2": never;
-					"3": 1 | 2;
+					"1": 3;
+					"2": 3;
+					"3": 1 | 3 | 2;
 					"4": never;
 					"5": never;
 					"6": never;
 					"7": never;
 					"8": never;
 				},
-				1 | 2
+				1 | 3 | 2
 			>,
 		n?: R
 	): TypedNode<number, { [index: number]: number; "1": 8; "2": 2 }[F]>;
@@ -13598,16 +13936,16 @@ type HtmlNodePath<T = number, S = undefined> = Omit<
 		field: PartOf<
 			R,
 			{
-				"1": never;
-				"2": never;
-				"3": 1 | 2;
+				"1": 3;
+				"2": 3;
+				"3": 1 | 3 | 2;
 				"4": never;
 				"5": never;
 				"6": never;
 				"7": never;
 				"8": never;
 			},
-			1 | 2
+			1 | 3 | 2
 		>,
 		n?: R
 	): number;
@@ -13619,16 +13957,16 @@ type HtmlNodePath<T = number, S = undefined> = Omit<
 			PartOf<
 				R,
 				{
-					"1": never;
-					"2": never;
-					"3": 1 | 2;
+					"1": 3;
+					"2": 3;
+					"3": 1 | 3 | 2;
 					"4": never;
 					"5": never;
 					"6": never;
 					"7": never;
 					"8": never;
 				},
-				1 | 2
+				1 | 3 | 2
 			>,
 		name: string,
 		n?: R
@@ -13874,14 +14212,14 @@ declare interface HtmlParserOptions {
  */
 declare interface HtmlParts {
 	types: HtmlNodeType;
-	field: 1 | 2;
+	field: 1 | 3 | 2;
 	flag: 1 | 4 | 2;
 	part: 1 | 4 | 3 | 2 | 5 | 6 | 7;
 	text: 6 | 7;
 	fields: {
-		"1": never;
-		"2": never;
-		"3": 1 | 2;
+		"1": 3;
+		"2": 3;
+		"3": 1 | 3 | 2;
 		"4": never;
 		"5": never;
 		"6": never;
@@ -14423,6 +14761,7 @@ declare class HtmlSourceProcessor<TState = undefined> extends SourceProcessor<
 	HtmlVisitorMap<TState>
 > {
 	constructor();
+	static EditContext: typeof EditContext;
 	static PrintContext: typeof PrintContext;
 	static declineDeferredWrites: (
 		text: string,
@@ -14484,18 +14823,6 @@ declare abstract class HtmlSyntaxPath {
 	 * Stop the walk: no visitor fires after the current one returns.
 	 */
 	stop(): void;
-
-	/**
-	 * Print the current node as `text` in place of what the printer writes; on a
-	 * walk that prints nothing it does nothing. Replaced from `exit`, an element
-	 * already printed in pieces keeps what it printed.
-	 */
-	replace(text: string): void;
-
-	/**
-	 * Print nothing for the current node, as `replace("")`.
-	 */
-	remove(): void;
 
 	/**
 	 * Walks the parent links, so a `<template>`'s content ends at its fragment.
@@ -14574,6 +14901,53 @@ declare abstract class HtmlSyntaxPath {
 	 * Every child as a new array, for a reader that keeps or searches them.
 	 */
 	children(n?: number): number[];
+
+	/**
+	 * Sets an element's, attribute's, doctype's or processing instruction's
+	 * name, which later reads return and the print writes.
+	 */
+	setName(name: string, n?: number): void;
+
+	/**
+	 * Sets a text's, comment's, processing instruction's or attribute's value,
+	 * decoded, which later reads return and the print writes escaped.
+	 */
+	setValue(value: string, n?: number): void;
+
+	/**
+	 * An element's flags follow from its name and where it stands, so this
+	 * throws: rename or replace the element instead.
+	 */
+	setFlag(flag: number, on: boolean, n?: number): void;
+
+	/**
+	 * Sets a doctype's public or system identifier, `""` leaving it out.
+	 */
+	setText(part: number, text: string, n?: number): void;
+
+	/**
+	 * Puts nodes where the node is, markup parsed as the content of the node
+	 * holding it; the walk visits them, and the node leaves the tree.
+	 */
+	replaceWith(
+		replacement: string | number | (string | number)[],
+		n?: number
+	): number[];
+
+	/**
+	 * Inserts nodes just before or after the node, or at the end of its
+	 * `childNodes` or `attributes`; the walk visits them.
+	 */
+	insert(
+		where: number | "before" | "after",
+		nodes: string | number | (string | number)[],
+		n?: number
+	): number[];
+
+	/**
+	 * Takes the node out of the tree; it reads as before until the next parse.
+	 */
+	remove(n?: number): void;
 }
 
 /**
@@ -19635,6 +20009,7 @@ declare class JavascriptSourceProcessor<
 	VisitorMap<JavascriptSyntaxPath & { readonly state: TState }>
 > {
 	constructor();
+	static EditContext: typeof EditContext;
 	static PrintContext: typeof PrintContext;
 	static declineDeferredWrites: (
 		text: string,
@@ -19735,6 +20110,51 @@ declare abstract class JavascriptSyntaxPath {
 	startOf(part: number, n?: number): number;
 	endOf(part: number, n?: number): number;
 	textOf(part: number, n?: number): null | string;
+
+	/**
+	 * Sets an identifier's name, which later reads return.
+	 */
+	setName(name: string, n?: number): void;
+
+	/**
+	 * Sets a literal's or template element's value, which later reads return;
+	 * a literal's `raw` is written to match.
+	 */
+	setValue(value: TreeValue, n?: number): void;
+
+	/**
+	 * Sets or clears a `Flag` the node's type has.
+	 */
+	setFlag(flag: number, on: boolean, n?: number): void;
+
+	/**
+	 * Sets a `Part`'s text, as `textOf` reads it; `""` leaves an optional part out.
+	 */
+	setText(part: number, text: string, n?: number): void;
+
+	/**
+	 * Puts nodes where the node is, text parsed as what the field holding it
+	 * takes; the walk visits them, and the node leaves the tree.
+	 */
+	replaceWith(
+		replacement: string | number | (string | number)[],
+		n?: number
+	): number[];
+
+	/**
+	 * Inserts nodes just before or after the node, or at the end of one of its
+	 * fields; the walk visits them.
+	 */
+	insert(
+		where: number | "before" | "after",
+		nodes: string | number | (string | number)[],
+		n?: number
+	): number[];
+
+	/**
+	 * Takes the node out of the tree; it reads as before until the next parse.
+	 */
+	remove(n?: number): void;
 }
 
 /**
@@ -21129,6 +21549,11 @@ declare interface LinkedBinding {
 	 * whether the scope runs the module in an init function each importer calls where its import stands
 	 */
 	init: boolean;
+
+	/**
+	 * whether the init function takes `__webpack_require__`, as a member of the scope reads the runtime
+	 */
+	runtime: boolean;
 }
 
 /**
@@ -34151,7 +34576,7 @@ declare interface SourceBucket {
 declare interface SourceItem {
 	type: SourceTypeOrResolver;
 	filter?: (attributes: Map<string, string>, value: string) => boolean;
-	namespace?: 1 | 2;
+	namespace?: 0 | 1 | 2;
 }
 declare interface SourceLike {
 	/**
@@ -36155,6 +36580,25 @@ declare class SyntaxTree {
 			| { cooked?: null | string; raw: string }
 	): number;
 	addList(items: number[], count: number): number;
+
+	/**
+	 * Replaces `removeCount` items of a node's list field from `index` with
+	 * `items`, in place where the list shrinks or ends the item column.
+	 */
+	spliceList(
+		node: number,
+		field: number,
+		index: number,
+		removeCount: number,
+		items: number[]
+	): void;
+
+	/**
+	 * Places nodes the editor parsed at one offset of the input, so a node
+	 * written nowhere in it starts and ends where it was put.
+	 */
+	place(first: number, last: number, offset: number): void;
+	get size(): number;
 
 	/**
 	 * Retypes a node whose record the new type reads the same, as an
@@ -38936,6 +39380,32 @@ declare abstract class Worker<
 		options?: WorkerRunOptions
 	): Promise<Awaited<ReturnType<Extract<M[K], (...args: never[]) => void>>>>;
 }
+declare class WorkerAndWorkletPlugin {
+	/**
+	 * Creates an instance of WorkerAndWorkletPlugin.
+	 */
+	constructor(
+		chunkLoading?: string | false,
+		wasmLoading?: string | false,
+		module?: boolean,
+		workerPublicPath?: string,
+		workletDefault?: boolean
+	);
+
+	/**
+	 * Applies the plugin by registering its hooks on the compiler.
+	 */
+	apply(compiler: Compiler): void;
+	static getCompilationHooks: (
+		compilation: Compilation
+	) => WorkerAndWorkletPluginHooks;
+}
+declare interface WorkerAndWorkletPluginHooks {
+	/**
+	 * requests every Web Worker entrypoint runs before its own module (e.g. a dev server client); called once per compilation, after the synchronous `make` taps, so entries a dynamic `entry` function adds are not there yet
+	 */
+	additionalEntries: SyncWaterfallHook<[string[]], string[]>;
+}
 
 /**
  * Untyped facade: every method takes and returns cloneable values.
@@ -39041,6 +39511,41 @@ type WriteStreamOptions = StreamOptions & {
 	fs?: null | CreateWriteStreamFSImplementation;
 	flush?: boolean;
 };
+declare interface _functionDefineConfig {
+	/**
+	 * A type helper for a function style configuration, no-op at runtime: the
+	 * function's own `env` and `argv` types are kept, else they are webpack-cli's.
+	 */
+	<E = exports.ConfigurationEnv, A = ConfigurationArgv>(
+		config: ConfigurationFactoryDefineConfigObject_1<E, A>
+	): ConfigurationFactoryDefineConfigObject_1<E, A>;
+
+	/**
+	 * A type helper for a list of function style configurations, no-op at runtime.
+	 */
+	<E = exports.ConfigurationEnv, A = ConfigurationArgv>(
+		config: ConfigurationFactoryDefineConfigObject_1<E, A>[]
+	): ConfigurationFactoryDefineConfigObject_1<E, A>[];
+
+	/**
+	 * A type helper for a promise of a function style configuration, no-op at runtime.
+	 */
+	<E = exports.ConfigurationEnv, A = ConfigurationArgv>(
+		config: Promise<ConfigurationFactoryDefineConfigObject_1<E, A>>
+	): Promise<ConfigurationFactoryDefineConfigObject_1<E, A>>;
+
+	/**
+	 * A type helper for a promise of a list of function style configurations, no-op at runtime.
+	 */
+	<E = exports.ConfigurationEnv, A = ConfigurationArgv>(
+		config: Promise<ConfigurationFactoryDefineConfigObject_1<E, A>[]>
+	): Promise<ConfigurationFactoryDefineConfigObject_1<E, A>[]>;
+
+	/**
+	 * A type helper for authoring configuration files, no-op at runtime.
+	 */
+	<T extends MaybePromise<Configuration | MultiConfiguration>>(config: T): T;
+}
 declare interface _functionSyntaxParserFunction_1 {
 	/**
 	 * Parse a program, ECMA-262 §16.1 or §16.2, into a `SyntaxTree` read through
@@ -39234,6 +39739,21 @@ declare namespace exports {
 		 * the name each import binding prints as, for source map scopes
 		 */
 		importBindings: Map<string, string>;
+	}
+
+	/**
+	 * The first argument of a function style configuration: the values webpack-cli
+	 * sets by the command it runs (`WEBPACK_BUNDLE` and `WEBPACK_BUILD` for
+	 * `webpack bundle`/`build`, `WEBPACK_WATCH` for `watch` and `--watch`,
+	 * `WEBPACK_SERVE` for `serve`) and the `--env` ones.
+	 * A configuration types its own `--env` names by declaration merging: `declare module "webpack" { interface ConfigurationEnv { production?: boolean } }`.
+	 */
+	export interface ConfigurationEnv {
+		[index: string]: ConfigurationEnvValue;
+		WEBPACK_BUNDLE?: boolean;
+		WEBPACK_BUILD?: boolean;
+		WEBPACK_WATCH?: boolean;
+		WEBPACK_SERVE?: boolean;
 	}
 
 	/**
@@ -39551,6 +40071,11 @@ declare namespace exports {
 		 * the page's encoding when not UTF-8, which its emitted file is written in (see `documentEncoding`)
 		 */
 		encoding?: string;
+
+		/**
+		 * true when the page's source starts with a UTF-8 byte order mark, which its emitted file keeps
+		 */
+		bom?: boolean;
 
 		/**
 		 * `../` per `<base href>` path segment, prepended to the auto-public-path undo path so a relative base doesn't misdirect bundled URLs
@@ -40475,7 +41000,7 @@ declare namespace exports {
 		moduleTraceDependency: StatsModuleTraceDependency;
 	}
 	export const webpack: _functionWebpack;
-	export const defineConfig: <T extends DefineConfigInput>(config: T) => T;
+	export const defineConfig: _functionDefineConfig;
 	export const validate: (
 		configuration: Configuration | MultiConfiguration
 	) => void;
@@ -40705,7 +41230,7 @@ declare namespace exports {
 		export { Cache, MemoryCachePlugin };
 	}
 	export namespace config {
-		export const defineConfig: <T extends DefineConfigInput>(config: T) => T;
+		export const defineConfig: _functionDefineConfig;
 		export const validateSchema: (
 			schema: Parameters<typeof validateFunction>[0],
 			options: Parameters<typeof validateFunction>[1],
@@ -40728,7 +41253,8 @@ declare namespace exports {
 			ConstDependency,
 			NullDependency,
 			EntryDependency,
-			StaticExportsDependency
+			StaticExportsDependency,
+			WorkerAndWorkletPlugin
 		};
 	}
 	export namespace ids {
@@ -41908,6 +42434,7 @@ declare namespace exports {
 				export namespace Field {
 					export let attributes: 1;
 					export let content: 2;
+					export let childNodes: 3;
 				}
 				export namespace Flag {
 					export let mathml: 1;
@@ -42345,7 +42872,10 @@ declare namespace exports {
 					errors?: (string | Error)[];
 				}[]
 			) => { warnings?: (string | Error)[]; errors?: (string | Error)[] };
-			export let decodeDataURI: (uri: string) => null | Buffer;
+			export let decodeDataURI: (
+				uri: string,
+				asText?: boolean
+			) => null | Buffer;
 			export let decodeDataURIPayload: (parsed: ParsedDataURI) => null | string;
 			export let embeddedText: (
 				answer?: string | { code?: string }
@@ -42559,10 +43089,6 @@ declare namespace exports {
 		this: MultiCompiler,
 		compiler: MultiCompiler
 	) => void;
-	export type ConfigurationFactory = (
-		env: Record<string, any>,
-		argv: Record<string, any>
-	) => MaybePromise<Configuration | MultiConfiguration>;
 	export type ObjectSerializerContext =
 		typeof ObjectSerializerContextObjectMiddlewareObject_3;
 	export type ObjectDeserializerContext =
@@ -42700,7 +43226,9 @@ declare namespace exports {
 		Problem,
 		Colors,
 		ColorsOptions,
+		ConfigurationFactoryDefineConfigObject_2 as ConfigurationFactory,
 		DefineConfigInput,
+		ConfigurationArgv,
 		StatsAsset,
 		StatsAssetGroup,
 		StatsChunk,
