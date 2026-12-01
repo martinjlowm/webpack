@@ -7,8 +7,6 @@ const pluginSymbol = require("./plugin-symbol");
 module.exports = {
 	mode: "development",
 	experiments: { threads: { max: 1 } },
-	// The fallbacks warn once per loader; the cache runs collect it for infrastructure-log.js
-	infrastructureLogging: { level: "none" },
 	plugins: [
 		{
 			apply(compiler) {

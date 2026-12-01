@@ -6,9 +6,9 @@ module.exports = function (source) {
 	const context = /** @type {Record<string | symbol, unknown>} */ (
 		/** @type {unknown} */ (this)
 	);
-	if (read === "symbol") {
-		const has = Symbol("plugin-api") in context;
-		return `${source}:${has}`;
-	}
-	return `${source}:${JSON.stringify(context[read])}`;
+	// A plugin's symbol: this thread's own, matched to the main thread's by description
+	const value = read === "symbol" ? context[Symbol("plugin-api")] : context[read];
+	return `${source}:${
+		typeof value === "function" ? String(value()) : JSON.stringify(value)
+	}`;
 };

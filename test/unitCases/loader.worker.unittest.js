@@ -36,7 +36,7 @@ const createData = (overrides = {}) => ({
 	minimize: false,
 	rootContext: FIXTURE,
 	hot: false,
-	plugin: { values: {}, names: [], symbols: [] },
+	contextKeys: { values: {}, names: [], symbols: [] },
 	compilation: {
 		outputOptions: {
 			hashFunction: "md4",
@@ -66,7 +66,12 @@ const createContext = (handlers = {}) => {
 				/** @type {{ chunk?: { name: string } }} */ data = {}
 			) => (data.chunk ? filename.replace("[name]", data.chunk.name) : filename)
 		},
-		compiler: { hooks: { done: { tap: () => {} } } }
+		compiler: { hooks: { done: { tap: () => {} } } },
+		// What a plugin put on the main-thread loader context
+		loaderContext: {
+			pluginFn: () => "from-main",
+			[Symbol("plugin-api")]: () => "symbol-from-main"
+		}
 	};
 	const remote = createRemoteServer(
 		/** @type {Parameters<typeof createRemoteServer>[0]} */ (
@@ -375,7 +380,7 @@ describe("loader.worker", () => {
 					await runLoaders(
 						context,
 						createData({
-							plugin: {
+							contextKeys: {
 								values: { pluginData: { value: 42 }, mode: "other" },
 								names: [],
 								symbols: []
@@ -396,44 +401,40 @@ describe("loader.worker", () => {
 		expect(await run("mode")).toMatch(/:"development"$/);
 	});
 
-	it("fails the job when a loader reads what a plugin added that a thread cannot have", async () => {
+	it("reads what the main-thread context has and the thread's lacks through the main thread", async () => {
 		const { context } = createContext();
 		/**
 		 * @param {string} read the key to read
-		 * @returns {Promise<Error & { loaderThreadUnsupported?: boolean, loader?: string }>} the job's error
+		 * @returns {Promise<string>} the loader's output
 		 */
-		const fail = (read) =>
-			runLoaders(
-				context,
-				createData({
-					plugin: {
-						values: {},
-						names: ["pluginFn"],
-						symbols: ["plugin-api"]
-					},
-					loaders: [
-						{
-							loader: path.join(FIXTURE, "plugin-context.js"),
-							options: { read }
-						}
-					]
-				})
-			).then(
-				() => {
-					throw new Error("expected the job to fail");
-				},
-				(err) => err
+		const run = async (read) =>
+			String(
+				firstValue(
+					await runLoaders(
+						context,
+						createData({
+							contextKeys: {
+								values: {},
+								names: ["pluginFn"],
+								symbols: ["plugin-api"]
+							},
+							loaders: [
+								{
+									loader: path.join(FIXTURE, "plugin-context.js"),
+									options: { read }
+								}
+							]
+						})
+					)
+				)
 			);
 
-		const fn = await fail("pluginFn");
-		expect(fn.loaderThreadUnsupported).toBe(true);
-		expect(fn.loader).toBe(path.join(FIXTURE, "plugin-context.js"));
-		expect(fn.message).toMatch(
-			/`this\.pluginFn` \(added to the loader context by a plugin\)/
-		);
-		const symbol = await fail("symbol");
-		expect(symbol.loaderThreadUnsupported).toBe(true);
-		expect(symbol.message).toMatch(/`this\[Symbol\(plugin-api\)\]`/);
+		// A function call runs on the main thread, without a fallback
+		expect(await run("pluginFn")).toMatch(/:from-main$/);
+		// A symbol key, found on the main thread by its description
+		expect(await run("symbol")).toMatch(/:symbol-from-main$/);
+		// A key neither context has stays local and missing
+		expect(await run("missing")).toMatch(/:undefined$/);
 	});
 
 	it("rejects options that are neither JSON nor a query string", async () => {

@@ -52,11 +52,13 @@ thread-loader is a pitch loader: it borrows `loader-runner`'s pitch/normal order
 - `this.getLogger()`
 - `this.cacheable()`
 - `this.addDependency()` / `addContextDependency()` / `addMissingDependency()` / `addBuildDependency()`
+- `this.emitFile()`: the main thread's, called through the proxy below, so the asset lands on the real module
 - `this.exec()`
 - `this.utils.createHash()`
 - `this.resourcePath` / `resourceQuery` / `resourceFragment`
 - `this.mode` / `target` / `minimize` / `sourceMap` / `rootContext` / `environment` / `hot`
 - `this._module` / `this._compilation` / `this._compiler`: the real objects, through synchronous proxies (below)
+- any other key the main-thread loader context has: what plugins add (a function, an object, a symbol key such as `mini-css-extract-plugin`'s) and whatever webpack adds later, read through the same proxies from the main-thread context; plain data is copied once per job instead
 - `this.options.context`
 - `this.webpack === true`
 
@@ -66,8 +68,6 @@ thread-loader is a pitch loader: it borrows `loader-runner`'s pitch/normal order
 
 These send the module to the main thread, so the build still works:
 
-- `this.emitFile`
-- loader APIs injected by main-thread plugins (below)
 - a custom `inputFileSystem` / memfs (the module falls back to the main thread)
 - a `readResource` hook for the module's initial resource (the module falls back to the main thread; source maps use the main-thread hook)
 - functions or symbols inside loader options
@@ -75,9 +75,9 @@ These send the module to the main thread, so the build still works:
 
 ### Main-thread fallbacks
 
-A loader that calls `this.emitFile`, or reads a value a plugin put on the loader context that a thread cannot have, fails its job with `UnsupportedLoaderThreadApiError`, even if the loader caught the error. The module then builds on the main thread, and so does every later module of the same root compiler that uses that loader; that compiler's infrastructure logger warns once per loader. Because threads are on by default, this keeps loaders written for the main thread working without configuration; `threads: false` on their rule skips the attempt.
+A loader that does what cannot cross threads (passing one of its own functions to a main-thread method, below) fails its job with `UnsupportedLoaderThreadApiError`, even if the loader caught the error. The module then builds on the main thread, and so does every later module of the same root compiler that uses that loader; that compiler's infrastructure logger warns once per loader. Because threads are on by default, this keeps loaders written for the main thread working without configuration; `threads: false` on their rule skips the attempt.
 
-What `NormalModule.getCompilationHooks(compilation).loader` taps add to the loader context reaches a thread like this: a string key holding plain data (primitives, plain objects, arrays) is copied; any other value, and every symbol key (such as `mini-css-extract-plugin`'s), is missing on the thread, and reading it is the unsupported access above. Keys the thread context already has (`loadModule`, `importModule`, `hot`, `target`, ...) keep the thread's own version.
+The main-thread loader context reaches a thread whole, so a plugin's API or a key webpack adds later works without a change here. For every key of the main-thread context that is not an accessor (the loader runner's own state, which the thread's runner keeps) and not the runner's `LOADER_STATE` / `LOADER_TIMING` symbols: a string key holding plain data (primitives, plain objects, arrays) is copied when the job starts; any other value is read through the proxies from the main-thread context when a loader reads it, and a method runs there with that context as `this`; a symbol key is matched by its description, as each thread creates its own `Symbol("name")`. A prototype answers only the keys the thread's context lacks, so its own reads stay local and a key neither context has reads as missing without a call. Keys the thread context already has (`loadModule`, `importModule`, `hot`, `target`, ...) keep the thread's own version.
 
 If the job itself cannot be structured-cloned, the module falls back to the main thread before any loader starts; a loader result that cannot be cloned fails the build instead of running the chain twice.
 
@@ -143,13 +143,13 @@ A resolve sends back the file, context and missing dependencies it recorded, fai
 
 ## Files
 
-| File                                 | Holds                                                                                                                                                                                  |
-| ------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `lib/loaders/LoaderThreadsPlugin.js` | taps `NormalModule`'s `runLoaders` hook: which modules go to a thread, the job, the main-thread calls it makes, what plugins added to the loader context, and warming the first thread |
-| `lib/loaders/loader.worker.js`       | `loader-runner` + the worker-side loader context, and both sides of the `_module` / `_compilation` / `_compiler` proxies                                                               |
-| `lib/worker/WorkerChild.js`          | RPC context and job dispatch                                                                                                                                                           |
-| `lib/worker/WorkerPool.js`           | loader jobs beside plain calls                                                                                                                                                         |
-| `lib/module/NormalModule.js`         | rule flag, cache key, the `runLoaders` hook and the main-thread run; no thread code                                                                                                    |
+| File                                 | Holds                                                                                                                                                                               |
+| ------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `lib/loaders/LoaderThreadsPlugin.js` | taps `NormalModule`'s `runLoaders` hook: which modules go to a thread, the job, the main-thread calls it makes, the main-thread loader context's keys, and warming the first thread |
+| `lib/loaders/loader.worker.js`       | `loader-runner` + the worker-side loader context, and both sides of the `_module` / `_compilation` / `_compiler` proxies                                                            |
+| `lib/worker/WorkerChild.js`          | RPC context and job dispatch                                                                                                                                                        |
+| `lib/worker/WorkerPool.js`           | loader jobs beside plain calls                                                                                                                                                      |
+| `lib/module/NormalModule.js`         | rule flag, cache key, the `runLoaders` hook and the main-thread run; no thread code                                                                                                 |
 
 ## Tests
 
