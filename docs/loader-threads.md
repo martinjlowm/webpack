@@ -4,6 +4,10 @@ With `experiments.threads` on, webpack runs every module's loader chain on a wor
 
 The supported loader API is the subset [thread-loader](https://github.com/webpack-contrib/thread-loader) supports. When code and this file disagree, fix one of them in the same commit.
 
+## How it plugs in
+
+`NormalModule` knows nothing about threads. It calls `NormalModule.getCompilationHooks(compilation).runLoaders`, a `SyncBailHook` with the module and its loader job; a tap that takes the job returns `true` and finishes the build through `args.finishLoaders` (or hands it back with `args.runLocal`), and without one the chain runs on the main thread. `LoaderThreadsPlugin`, applied with `experiments.threads`, is that tap. Another plugin could run loader chains elsewhere the same way.
+
 ## Configuration
 
 ```js
@@ -139,13 +143,13 @@ A resolve sends back the file, context and missing dependencies it recorded, fai
 
 ## Files
 
-| File                             | Holds                                                      |
-| -------------------------------- | ---------------------------------------------------------- |
-| `lib/loaders/loaderThreadJob.js` | main-thread dispatch and RPC bridge                        |
-| `lib/loaders/loader.worker.js`   | `loader-runner` + the worker-side loader context           |
-| `lib/worker/WorkerChild.js`      | RPC context and job dispatch                               |
-| `lib/worker/WorkerPool.js`       | loader jobs beside plain calls                             |
-| `lib/module/NormalModule.js`     | rule flag, `_doBuild` dispatch, cache key, main-thread run |
+| File                                 | Holds                                                                                                                                                                                  |
+| ------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `lib/loaders/LoaderThreadsPlugin.js` | taps `NormalModule`'s `runLoaders` hook: which modules go to a thread, the job, the main-thread calls it makes, what plugins added to the loader context, and warming the first thread |
+| `lib/loaders/loader.worker.js`       | `loader-runner` + the worker-side loader context, and both sides of the `_module` / `_compilation` / `_compiler` proxies                                                               |
+| `lib/worker/WorkerChild.js`          | RPC context and job dispatch                                                                                                                                                           |
+| `lib/worker/WorkerPool.js`           | loader jobs beside plain calls                                                                                                                                                         |
+| `lib/module/NormalModule.js`         | rule flag, cache key, the `runLoaders` hook and the main-thread run; no thread code                                                                                                    |
 
 ## Tests
 

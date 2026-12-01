@@ -5,9 +5,9 @@ const {
 	UnsupportedLoaderThreadApiError,
 	createRemoteClient,
 	createRemoteServer
-} = require("../../lib/loaders/loaderRemote");
+} = require("../../lib/loaders/loader.worker");
 
-/** @typedef {import("../../lib/loaders/loaderRemote").RemoteOp} RemoteOp */
+/** @typedef {import("../../lib/loaders/loader.worker").RemoteOp} RemoteOp */
 
 /**
  * Connects a client to a server the way a thread reaches the main thread: a

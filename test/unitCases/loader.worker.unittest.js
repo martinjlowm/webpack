@@ -3,7 +3,7 @@
 const path = require("path");
 const { runLoaders } = require("../../lib/loaders/loader.worker");
 const v8 = require("v8");
-const { createRemoteServer } = require("../../lib/loaders/loaderRemote");
+const { createRemoteServer } = require("../../lib/loaders/loader.worker");
 const { decodeError } = require("../../lib/worker/protocol");
 
 const FIXTURE = path.resolve(__dirname, "../fixtures/loader-worker");
@@ -93,7 +93,7 @@ const createContext = (handlers = {}) => {
 					throw new Error(`unexpected synchronous main call: ${method}`);
 				}
 				const op =
-					/** @type {import("../../lib/loaders/loaderRemote").RemoteOp} */ (
+					/** @type {import("../../lib/loaders/loader.worker").RemoteOp} */ (
 						v8.deserialize(v8.serialize(args[0]))
 					);
 				return /** @type {CloneableValue} */ (
