@@ -1273,6 +1273,22 @@ describe("WorkerPool", () => {
 			await pool.end();
 		});
 
+		it("times a loader job queued on a busy thread by what it ran", async () => {
+			const pool = createThreadPool({ max: 1 });
+			try {
+				await runLoaderJobs(pool, 1, "info", []);
+				// 10 jobs of 30ms queue on the one thread: the last waits ~270ms
+				await runLoaderJobs(pool, 10, "busyInfo", [30]);
+				const { job } = /** @type {{ _loaderTimings: { job: number } }} */ (
+					/** @type {unknown} */ (pool)
+				)._loaderTimings;
+				expect(job).toBeGreaterThanOrEqual(25);
+				expect(job).toBeLessThan(100);
+			} finally {
+				await pool.end();
+			}
+		});
+
 		it("grows the pool when loader jobs outweigh a thread's warm-up", async () => {
 			const pool = createThreadPool({ max: 4 });
 			const perThread = await runLoaderJobs(pool, 60, "busyInfo", [40]);
