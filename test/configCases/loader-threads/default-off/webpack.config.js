@@ -6,10 +6,10 @@ module.exports = {
 	experiments: { threads: { max: 1 } },
 	module: {
 		rules: [
-			// No `threads`: on by default
+			// No `threads`: off by default
 			{ test: /\.txt$/, use: ["./loader"] },
-			// A later matching rule opts out
-			{ test: /b\.txt$/, threads: false }
+			// A later matching rule opts in
+			{ test: /b\.txt$/, threads: true }
 		]
 	}
 };

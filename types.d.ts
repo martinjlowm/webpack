@@ -24656,7 +24656,7 @@ declare interface ModuleSettings {
 	sideEffects?: boolean;
 
 	/**
-	 * Whether this rule's loader chain may run in a worker thread when `experiments.threads` is on (default: true). Set `false` to keep a loader that breaks in a thread on the main thread. A loader using `emitFile` or a plugin-provided loader API builds its modules on the main thread on its own.
+	 * Whether this rule's loader chain runs in a worker thread when `experiments.threads` is on (default: false). Set `true` to move the chain off the main thread; a later matching rule can set it back to `false`.
 	 * @since 5.113.0
 	 * @experimental
 	 */
@@ -25659,7 +25659,7 @@ declare interface NormalModuleCreateData<T extends string = string> {
 	extractSourceMap: boolean;
 
 	/**
-	 * run this module's loader chain in a worker thread when `experiments.threads` is on (default: true)
+	 * run this module's loader chain in a worker thread when `experiments.threads` is on (default: false)
 	 */
 	threads?: boolean;
 }
@@ -32358,7 +32358,7 @@ declare interface RuleSetRule {
 		| RuleSetConditionAbsolute[];
 
 	/**
-	 * Whether this rule's loader chain may run in a worker thread when `experiments.threads` is on (default: true). Set `false` to keep a loader that breaks in a thread on the main thread. A loader using `emitFile` or a plugin-provided loader API builds its modules on the main thread on its own.
+	 * Whether this rule's loader chain runs in a worker thread when `experiments.threads` is on (default: false). Set `true` to move the chain off the main thread; a later matching rule can set it back to `false`.
 	 * @since 5.113.0
 	 * @experimental
 	 */

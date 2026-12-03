@@ -28,6 +28,7 @@ module.exports = {
 	],
 	module: {
 		rules: [
+			{ test: /\.txt$/, threads: true },
 			{ test: /data\.txt$/, use: ["./data-loader"] },
 			{ test: /symbol\.txt$/, use: ["./symbol-loader"] },
 			{ test: /function\.txt$/, use: ["./function-loader"] },

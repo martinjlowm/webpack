@@ -1,6 +1,6 @@
 # Loader threads
 
-With `experiments.threads` on, webpack runs every module's loader chain on a worker thread, unless a matching rule sets `threads: false`. This is a built-in module-build capability, not a loader: nothing is added to `module.rules[].use`.
+With `experiments.threads` on, webpack runs a module's loader chain on a worker thread when a matching rule sets `threads: true`. This is a built-in module-build capability, not a loader: nothing is added to `module.rules[].use`.
 
 The supported loader API is the subset [thread-loader](https://github.com/webpack-contrib/thread-loader) supports. When code and this file disagree, fix one of them in the same commit.
 
@@ -19,12 +19,12 @@ module.exports = {
 		rules: [
 			{
 				test: /\.js$/,
-				use: ["babel-loader"]
+				use: ["babel-loader"],
+				threads: true
 			},
 			{
 				// A loader that breaks in a thread stays on the main thread
 				test: /\.legacy\.js$/,
-				use: ["legacy-loader"],
 				threads: false
 			}
 		]
@@ -33,7 +33,7 @@ module.exports = {
 ```
 
 - `experiments.threads` must be on; otherwise the rule flag is ignored and every chain runs on the main thread.
-- `module.rules[].threads` defaults to `true`: with threads on, every module that has loaders runs its whole chain in a worker. `threads: false` on a matching rule keeps the chain on the main thread, and a later matching rule can set it back with `threads: true`. Modules without loaders never go to a thread.
+- `module.rules[].threads` defaults to `false`: with `experiments.threads` on, a module runs its whole loader chain in a worker only when a matching rule sets `threads: true`, and a later matching rule can set it back with `threads: false`. Modules without loaders never go to a thread.
 - Loader jobs run on the same threads as `compiler.worker`, so `experiments.threads.max` limits both. Compilers in one process share one pool, which grows to the largest effective `max` any of them asks for (each `max` is capped at one less than the CPU count): `max` is not a per-compiler cap. A compiler with `max: 0` runs its loaders on the main thread instead of sharing that pool.
 
 ## Why the whole chain
@@ -75,7 +75,7 @@ These send the module to the main thread, so the build still works:
 
 ### Main-thread fallbacks
 
-A loader that does what cannot cross threads (passing one of its own functions to a main-thread method, below) fails its job with `UnsupportedLoaderThreadApiError`, even if the loader caught the error. The module then builds on the main thread, and so does every later module of the same root compiler that uses that loader; that compiler's infrastructure logger warns once per loader. Because threads are on by default, this keeps loaders written for the main thread working without configuration; `threads: false` on their rule skips the attempt.
+A loader that does what cannot cross threads (passing one of its own functions to a main-thread method, below) fails its job with `UnsupportedLoaderThreadApiError`, even if the loader caught the error. The module then builds on the main thread, and so does every later module of the same root compiler that uses that loader; that compiler's infrastructure logger warns once per loader. This keeps a loader written for the main thread working after its rule opts in; `threads: false` on its rule skips the attempt.
 
 The main-thread loader context reaches a thread whole, so a plugin's API or a key webpack adds later works without a change here. For every key of the main-thread context that is not an accessor (the loader runner's own state, which the thread's runner keeps) and not the runner's `LOADER_STATE` / `LOADER_TIMING` symbols: a string key holding plain data (primitives, plain objects, arrays) is copied when the job starts; any other value is read through the proxies from the main-thread context when a loader reads it, and a method runs there with that context as `this`; a symbol key is matched by its description, as each thread creates its own `Symbol("name")`. A prototype answers only the keys the thread's context lacks, so its own reads stay local and a key neither context has reads as missing without a call. Keys the thread context already has (`loadModule`, `importModule`, `hot`, `target`, ...) keep the thread's own version.
 
