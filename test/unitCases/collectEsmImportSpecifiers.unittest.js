@@ -3142,6 +3142,52 @@ describe("collectEsmImportSpecifiers", () => {
 		]);
 	});
 
+	it("should skip TypeScript import types, which Node never loads", () => {
+		const source = fixture(
+			"javascript",
+			"collect-esm-import-specifiers-cases-typescript-import-types"
+		);
+		// `v*` load under Node's type stripping; `a*` stay where the text before
+		// `import(` fits a value too (`{ a: import("a") }`), as optional ones
+		expect(
+			[...collectEsmImportSpecifiers(source)].sort(([a], [b]) =>
+				a.localeCompare(b, undefined, { numeric: true })
+			)
+		).toEqual([
+			["./a1.ts", true],
+			["./a3.ts", true],
+			["./a4.ts", true],
+			["./a5.ts", true],
+			["./a6.ts", true],
+			["./a9.ts", true],
+			["./a10.ts", true],
+			["./a12.ts", true],
+			["./a14.ts", true],
+			["./a15.ts", true],
+			["./a18.ts", true],
+			["./a19.ts", true],
+			["./a20.ts", true],
+			["./a22.ts", true],
+			["./v1.ts", true],
+			["./v2.ts", true],
+			["./v3.ts", true],
+			["./v4.ts", true],
+			["./v5.ts", true],
+			["./v6.ts", true],
+			["./v7.ts", true],
+			["./v8.ts", true],
+			["./v9.ts", true],
+			["./v10.ts", true],
+			["./v11.ts", true],
+			["./v12.ts", true],
+			["./v13.ts", true],
+			["./v14.ts", true],
+			["./v15.ts", true],
+			["./v16.ts", true],
+			["./v17.ts", true]
+		]);
+	});
+
 	it("should read the parser fixtures the same way as the ast", () => {
 		const dir = path.resolve(__dirname, "../fixtures/javascript");
 		let read = 0;
