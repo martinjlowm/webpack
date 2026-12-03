@@ -34,6 +34,7 @@ module.exports = {
 
 - `experiments.threads` must be on; otherwise the rule flag is ignored and every chain runs on the main thread.
 - `module.rules[].threads` defaults to `false`: with `experiments.threads` on, a module runs its whole loader chain in a worker only when a matching rule sets `threads: true`, and a later matching rule can set it back with `threads: false`. Modules without loaders never go to a thread.
+- Each thread keeps one options object per distinct loader options and hands it to every job, as the main thread hands every module of a rule the same object: loaders such as babel-loader cache what they build from their options by the object, and a fresh copy per job would make `@babel/core` load its presets again for every module.
 - Loader jobs run on the same threads as `compiler.worker`, so `experiments.threads.max` limits both. Compilers in one process share one pool, which grows to the largest effective `max` any of them asks for (each `max` is capped at one less than the CPU count): `max` is not a per-compiler cap. A compiler with `max: 0` runs its loaders on the main thread instead of sharing that pool.
 
 ## Why the whole chain
