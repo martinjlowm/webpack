@@ -94,6 +94,8 @@ const createContext = (handlers = {}) => {
 			},
 			// The real proxy round trip, minus the thread: a structured clone each way
 			callMainSync: (method, args) => {
+				// No other thread validated these loader options yet
+				if (method === "isValidatedOptions") return false;
 				if (method !== "remote") {
 					throw new Error(`unexpected synchronous main call: ${method}`);
 				}
