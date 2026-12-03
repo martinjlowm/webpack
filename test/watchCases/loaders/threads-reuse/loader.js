@@ -8,8 +8,8 @@ try {
 }
 
 // Counted when the thread loads this loader: a rebuild on the same thread
-// finds it in the thread's module cache
-const globals = /** @type {{ loaderLoads?: number }} */ (globalThis);
+// finds it in the thread's module cache (`global`: Node 10 has no `globalThis`)
+const globals = /** @type {{ loaderLoads?: number }} */ (global);
 globals.loaderLoads = (globals.loaderLoads || 0) + 1;
 
 let jobs = 0;
