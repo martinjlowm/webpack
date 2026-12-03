@@ -1237,6 +1237,32 @@ describe("WorkerPool", () => {
 			}
 		});
 
+		it("sends a job to the idle thread that loaded its affinity", async () => {
+			const pool = createThreadPool({ max: 2 });
+			/**
+			 * @param {string} loader affinity
+			 * @returns {Promise<number>} the thread that ran the job
+			 */
+			const runOn = async (loader) => {
+				const info = await pool.runJob(TARGET, "busyInfo", [20], {
+					affinity: [loader]
+				});
+				return /** @type {{ threadId: number }} */ (info).threadId;
+			};
+			try {
+				// both at once, so each starts its own thread
+				const [x, y] = await Promise.all([runOn("x"), runOn("y")]);
+				expect(x).not.toBe(y);
+				for (let i = 0; i < 3; i++) {
+					expect(await runOn("y")).toBe(y);
+					expect(await runOn("x")).toBe(x);
+				}
+				expect(pool.stats.spawned).toBe(2);
+			} finally {
+				await pool.end();
+			}
+		});
+
 		it("queues a loader job on a thread that is still preloading", async () => {
 			const pool = createThreadPool({ max: 4 });
 			const warm = pool.warmup([TARGET], 1);
