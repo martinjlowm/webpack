@@ -1273,6 +1273,18 @@ describe("WorkerPool", () => {
 			await pool.end();
 		});
 
+		it("gives threads a small young generation", async () => {
+			const pool = createThreadPool({ max: 1 });
+			try {
+				const size = /** @type {number} */ (
+					await pool.run(TARGET, "youngGenerationMB", [])
+				);
+				expect(size).toBeLessThanOrEqual(8);
+			} finally {
+				await pool.end();
+			}
+		});
+
 		it("times a loader job queued on a busy thread by what it ran", async () => {
 			const pool = createThreadPool({ max: 1 });
 			try {
