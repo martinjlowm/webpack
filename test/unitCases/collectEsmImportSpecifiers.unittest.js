@@ -3065,7 +3065,7 @@ describe("collectEsmImportSpecifiers", () => {
 					"javascript",
 					"collect-esm-import-specifiers-es-module-lexer-full-build-api-type-only-records"
 				),
-				[["./t.js", false]]
+				[]
 			]
 		];
 
@@ -3128,6 +3128,18 @@ describe("collectEsmImportSpecifiers", () => {
 				expect([...collectEsmImportSpecifiers(source)]).toEqual(expected);
 			});
 		}
+	});
+
+	it("should skip TypeScript type-only imports", () => {
+		const source = fixture(
+			"javascript",
+			"collect-esm-import-specifiers-cases-typescript-type-only-imports"
+		);
+		expect([...collectEsmImportSpecifiers(source)]).toEqual([
+			["./type-default", false],
+			["./type-and-named", false],
+			["./inline-type", false]
+		]);
 	});
 
 	it("should read the parser fixtures the same way as the ast", () => {

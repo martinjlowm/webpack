@@ -1,0 +1,10 @@
+import type { A } from "./a";
+import type * as B from "./b";
+import type C from "./c";
+import type from from "./d";
+import type C2 = require("./e");
+export type { F } from "./f";
+import type from "./type-default";
+import type, { g } from "./type-and-named";
+import { type H, i } from "./inline-type";
+const x = <T,>(a: T): T => a;

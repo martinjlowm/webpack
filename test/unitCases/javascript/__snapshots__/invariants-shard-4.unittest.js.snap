@@ -16230,6 +16230,16 @@ exports[`JavaScript syntax — invariants collect-esm-import-specifiers-cases-ta
 
 exports[`JavaScript syntax — invariants collect-esm-import-specifiers-cases-tabs-in-a-clause tokenizes 1`] = `"import[0,6] name[7,8] name[9,13] string[14,19]=\\"./a\\" ;[19,20] eof[20,20]"`;
 
+exports[`JavaScript syntax — invariants collect-esm-import-specifiers-cases-typescript-type-only-imports parses 1`] = `"throws: Unexpected token (1:12)"`;
+
+exports[`JavaScript syntax — invariants collect-esm-import-specifiers-cases-typescript-type-only-imports parses 2`] = `"error[12,13]:unexpected-token"`;
+
+exports[`JavaScript syntax — invariants collect-esm-import-specifiers-cases-typescript-type-only-imports parses 3`] = `"throws: 'import' and 'export' may appear only with 'sourceType: module' (1:0)"`;
+
+exports[`JavaScript syntax — invariants collect-esm-import-specifiers-cases-typescript-type-only-imports prints {"mode":"minify"} 1`] = `"throws: Unexpected token (1:12)"`;
+
+exports[`JavaScript syntax — invariants collect-esm-import-specifiers-cases-typescript-type-only-imports tokenizes 1`] = `"import[0,6] name[7,11] {[12,13] name[14,15] }[16,17] name[18,22] string[23,28]=\\"./a\\" ;[28,29] import[30,36] name[37,41] *[42,43] name[44,46] name[47,48] name[49,53] string[54,59]=\\"./b\\" ;[59,60] import[61,67] name[68,72] name[73,74] name[75,79] string[80,85]=\\"./c\\" ;[85,86] import[87,93] name[94,98] name[99,103] name[104,108] string[109,114]=\\"./d\\" ;[114,115] import[116,122] name[123,127] name[128,130] =[131,132] name[133,140] ([140,141] string[141,146]=\\"./e\\" )[146,147] ;[147,148] export[149,155] name[156,160] {[161,162] name[163,164] }[165,166] name[167,171] string[172,177]=\\"./f\\" ;[177,178] import[179,185] name[186,190] name[191,195] string[196,212]=\\"./type-default\\" ;[212,213] import[214,220] name[221,225] ,[225,226] {[227,228] name[229,230] }[231,232] name[233,237] string[238,256]=\\"./type-and-named\\" ;[256,257] import[258,264] {[265,266] name[267,271] name[272,273] ,[273,274] name[275,276] }[277,278] name[279,283] string[284,299]=\\"./inline-type\\" ;[299,300] const[301,306] name[307,308] =[309,310] </>/<=/>=[311,312] name[312,313] ,[313,314] </>/<=/>=[314,315] ([315,316] name[316,317] :[317,318] name[319,320] )[320,321] :[321,322] name[323,324] =>[325,327] name[328,329] ;[329,330] eof[331,331]"`;
+
 exports[`JavaScript syntax — invariants collect-esm-import-specifiers-es-module-lexer-full-build-api-direct-exports parses 1`] = `"Program[0,68](body=[ExportNamedDeclaration[0,19](declaration=VariableDeclaration[7,19](declarations=[VariableDeclarator[13,18](id=Identifier[13,14](name=\\"a\\") init=Literal[17,18](value=1 raw=\\"1\\"))] kind=\\"const\\") specifiers=[] source=null attributes=[]),ExportDefaultDeclaration[20,49](declaration=FunctionDeclaration[35,49](id=null expression=false generator=false async=false params=[] body=BlockStatement[47,49](body=[]))),ExportNamedDeclaration[50,68](declaration=null specifiers=[ExportSpecifier[59,65](local=Identifier[59,60](name=\\"a\\") exported=Identifier[64,65](name=\\"b\\"))] source=null attributes=[])] sourceType=\\"module\\")"`;
 
 exports[`JavaScript syntax — invariants collect-esm-import-specifiers-es-module-lexer-full-build-api-direct-exports parses 2`] = `""`;

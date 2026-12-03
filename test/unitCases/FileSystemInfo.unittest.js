@@ -1511,6 +1511,35 @@ ${details(snapshot)}`)
 			);
 		};
 
+		it("scans TypeScript files missing from the require cache as ES modules", (done) => {
+			const fs = createProjectFs();
+			fs.writeFileSync(
+				"/proj/config.mts",
+				'import type { T } from "./types";\nimport { a } from "./lib.ts";\n'
+			);
+			fs.writeFileSync("/proj/lib.ts", "export const a: number = 1;\n");
+			const fsInfo = createProjectFsInfo(fs);
+			fsInfo.resolveBuildDependencies(
+				"/proj",
+				["/proj/config.mts"],
+				undefined,
+				(err, result_) => {
+					if (err) return done(err);
+					const result =
+						/** @type {import("../../lib/fs/FileSystemInfo").ResolveBuildDependenciesResult} */ (
+							result_
+						);
+					try {
+						expect(result.files).toContain("/proj/config.mts");
+						expect(result.files).toContain("/proj/lib.ts");
+					} catch (error) {
+						return done(error);
+					}
+					done();
+				}
+			);
+		});
+
 		it("collects files, directories and resolve results across cjs/esm", (done) => {
 			const fs = createProjectFs();
 			const fsInfo = createProjectFsInfo(fs);
