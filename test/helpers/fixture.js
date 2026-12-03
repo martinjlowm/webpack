@@ -292,8 +292,13 @@ const snapshotOfPieces = (source, writeAll) => {
  */
 
 /**
+ * A labeled snapshot value: `snapshotEntries` writes it under its label.
+ * @typedef {[string, string]} SnapshotEntry
+ */
+
+/**
  * @typedef {object} ParseEntry
- * @property {(source: string, options: Record<string, EXPECTED_ANY>, log: string[] | undefined, context: ParseContext) => string[]} read what to snapshot, in order, writing each callback it makes to `log` where it is given one
+ * @property {(source: string, options: Record<string, EXPECTED_ANY>, log: string[] | undefined, context: ParseContext) => SnapshotEntry[]} read what to snapshot, in order, writing each callback it makes to `log` where it is given one
  * @property {boolean=} records whether it takes callbacks `visit: true` records
  * @property {boolean=} walks whether it fires the visitors a `visit` object asks for
  * @property {boolean=} positions whether it takes `pos`
@@ -539,6 +544,204 @@ const INVARIANT_BUDGET = 20000;
 
 /** What a read deeper than the stack answers. */
 const OVERFLOW = "overflows the stack";
+
+/**
+ * One entry of a token line, the format every language's runner shares:
+ * `kind[start,end|start,end…]flag`, a parse error as `severity[start,end]:code`
+ * and, ending the line, `end=<offset>` where reading stopped.
+ * @see TESTING_DOCS.md#token-lines for what each pair and flag of a token line means
+ * @param {string} kind the token kind, or the severity of a parse error
+ * @param {number[]} ranges offset pairs, `-1` where a part is absent
+ * @param {string=} suffix what follows the ranges
+ * @returns {string} the token as the token line holds it
+ */
+const tokenText = (kind, ranges, suffix = "") => {
+	/** @type {string[]} */
+	const pairs = [];
+	for (let i = 0; i < ranges.length; i += 2) {
+		pairs.push(`${ranges[i]},${ranges[i + 1]}`);
+	}
+	return `${kind}[${pairs.join("|")}]${suffix}`;
+};
+
+/**
+ * A comment as every language's token line holds it: its range, its text's
+ * and its opener's, then the opener (`/*`, `//`, `<!--`, `<![CDATA[`, …) as
+ * its flag.
+ * @param {string} source what it was read from
+ * @param {number} start where it starts
+ * @param {number} end where it ends
+ * @param {number} dataStart where its text starts
+ * @param {number} dataEnd where its text ends
+ * @returns {string} the entry
+ */
+const commentText = (source, start, end, dataStart, dataEnd) =>
+	dataStart > start
+		? tokenText(
+				"comment",
+				[start, end, dataStart, dataEnd, start, dataStart],
+				source.slice(start, dataStart)
+			)
+		: tokenText("comment", [start, end, dataStart, dataEnd]);
+
+/**
+ * An open tag as the HTML and XML token lines hold it: its range and its
+ * name's, then a self-closing `/`'s range and the flag.
+ * @param {string} source what it was read from
+ * @param {number} start where it starts
+ * @param {number} end where it ends, past its `>`
+ * @param {number} nameStart where its name starts
+ * @param {number} nameEnd where its name ends
+ * @param {boolean} selfClosing whether it ends `/>`
+ * @returns {string} the entry
+ */
+const openTagText = (source, start, end, nameStart, nameEnd, selfClosing) => {
+	if (!selfClosing) return tokenText("open", [start, end, nameStart, nameEnd]);
+	// Both grammars read a tag as self-closing only where `/` meets `>`.
+	if (source.slice(end - 2, end) !== "/>") {
+		throw new Error(`self-closing tag at ${start} does not end "/>"`);
+	}
+	return tokenText(
+		"open",
+		[start, end, nameStart, nameEnd, end - 2, end - 1],
+		"/"
+	);
+};
+
+/**
+ * An attribute as the HTML and XML token lines hold it: its name's range and
+ * its value's, then its quotes' ranges (the closing one where the value is
+ * closed) and the quote as the flag.
+ * @param {string} source what it was read from
+ * @param {number} nameStart where its name starts
+ * @param {number} nameEnd where its name ends
+ * @param {number} valueStart where its value starts, `-1` without one
+ * @param {number} valueEnd where its value ends
+ * @param {string} quote the quote around the value, `""` without one
+ * @returns {string} the entry
+ */
+const attributeText = (
+	source,
+	nameStart,
+	nameEnd,
+	valueStart,
+	valueEnd,
+	quote
+) => {
+	const ranges = [nameStart, nameEnd, valueStart, valueEnd];
+	if (quote === "") return tokenText("attr", ranges);
+	ranges.push(valueStart - 1, valueStart);
+	if (source[valueEnd] === quote) ranges.push(valueEnd, valueEnd + 1);
+	return tokenText("attr", ranges, quote);
+};
+
+/** @import { HtmlTokenCallbacks } from "../../lib/html/syntax-tokenizer.js" */
+
+/**
+ * Every callback the public HTML or XML tokenizer makes, in call order, as one
+ * line: each token's kind and offset ranges, then the offset it returns. Each
+ * callback returns the offset the tokenizer would advance to without it; with
+ * `log`, each call also writes the text it was handed, read off its own input.
+ * @see TESTING_DOCS.md#token-lines for what each pair and flag of a token line means
+ * @param {string} source a document
+ * @param {object} reading how to read it
+ * @param {(input: string, pos: number, callbacks: HtmlTokenCallbacks) => number} reading.tokenize the language's `tokenize` or `tokenizeXml`
+ * @param {Record<number, string>} reading.quotes each `Quote` as the flag an attribute takes
+ * @param {HtmlTokenCallbacks=} reading.options what else the tokenizer is given, such as `fragmentContext`
+ * @param {number=} reading.pos where it starts reading
+ * @param {string[]=} reading.log receives each call's kind and text
+ * @returns {string} the token line
+ */
+const markupTokenLine = (
+	source,
+	{ tokenize, quotes, options, pos = 0, log }
+) => {
+	/** @type {string[]} */
+	const out = [];
+	/**
+	 * @param {string} kind the callback
+	 * @param {string} input the text it was handed
+	 * @param {number} start where its token starts
+	 * @param {number} end where it ends
+	 * @returns {void}
+	 */
+	const record = (kind, input, start, end) => {
+		if (log !== undefined) {
+			log.push(`${kind} ${JSON.stringify(input.slice(start, end))}`);
+		}
+	};
+	const end = tokenize(source, pos, {
+		...options,
+		text: (input, start, end) => {
+			out.push(tokenText("text", [start, end]));
+			record("text", input, start, end);
+			return end;
+		},
+		comment: (input, start, end, dataStart, dataEnd) => {
+			out.push(commentText(input, start, end, dataStart, dataEnd));
+			record("comment", input, dataStart, dataEnd);
+			return end;
+		},
+		openTag: (input, start, end, nameStart, nameEnd, selfClosing) => {
+			out.push(openTagText(input, start, end, nameStart, nameEnd, selfClosing));
+			record("open", input, nameStart, nameEnd);
+			return end;
+		},
+		closeTag: (input, start, end, nameStart, nameEnd) => {
+			out.push(tokenText("close", [start, end, nameStart, nameEnd]));
+			record("close", input, nameStart, nameEnd);
+			return end;
+		},
+		attribute: (input, nameStart, nameEnd, valueStart, valueEnd, quote) => {
+			const flag = quotes[quote];
+			out.push(
+				attributeText(input, nameStart, nameEnd, valueStart, valueEnd, flag)
+			);
+			record("attr", input, nameStart, nameEnd);
+			if (valueStart === -1) return nameEnd;
+			record("value", input, valueStart, valueEnd);
+			return flag === "" ? valueEnd : valueEnd + 1;
+		},
+		doctype: (
+			input,
+			start,
+			end,
+			nameStart,
+			nameEnd,
+			publicStart,
+			publicEnd,
+			systemStart,
+			systemEnd,
+			forceQuirks,
+			subsetStart,
+			subsetEnd
+		) => {
+			const ranges = [
+				start,
+				end,
+				nameStart,
+				nameEnd,
+				publicStart,
+				publicEnd,
+				systemStart,
+				systemEnd
+			];
+			// Only XML's tokenizer reads an internal subset.
+			if (subsetStart !== undefined) {
+				ranges.push(subsetStart, /** @type {number} */ (subsetEnd));
+			}
+			out.push(tokenText("doctype", ranges, forceQuirks ? "!" : ""));
+			record("doctype", input, start, end);
+			return end;
+		},
+		parseError: (input, code, start, end, severity) => {
+			out.push(tokenText(severity, [start, end], `:${code}`));
+			record(code, input, start, end);
+		}
+	});
+	out.push(`end=${end}`);
+	return out.join(" ");
+};
 
 /**
  * @param {unknown} err what a read threw
@@ -877,12 +1080,13 @@ const RUN_KEYS = new Set([
 
 /**
  * What one `parse.json` run snapshots: what its entry answers, then the
- * callbacks it made where `visit` is `true`, then what its `check` returns
- * for those values. A name or key the entry does not take throws.
+ * callbacks it made where `visit` is `true` (`callbacks`), then what its
+ * `check` returns for those values (`check`). A name or key the entry does not
+ * take throws.
  * @param {Record<string, ParseEntry>} entries the language's entry points, its document parse first
  * @param {string} source the fixture's input
  * @param {ParseRun} run the run
- * @returns {string[]} the values to snapshot, in order
+ * @returns {SnapshotEntry[]} the values to snapshot, in order
  */
 const readRun = (entries, source, run) => {
 	checkKeys(run, RUN_KEYS, "parse.json");
@@ -923,15 +1127,18 @@ const readRun = (entries, source, run) => {
 		fields,
 		visit: typeof visit === "object" ? visit : undefined
 	});
-	if (log !== undefined) values.push(log.join(" "));
+	if (log !== undefined) values.push(["callbacks", log.join(" ")]);
 	if (check !== undefined) {
-		values.push(
-			summaryText(checkOf(check)([...values], { source, spec: run }))
-		);
+		const answers = values.map(([, value]) => value);
+		values.push([
+			"check",
+			summaryText(checkOf(check)(answers, { source, spec: run }))
+		]);
 	}
-	return values.map((value) =>
+	return values.map(([label, value]) => [
+		label,
 		generated.has(source) ? snapshotOf(source, value) : snapshotText(value)
-	);
+	]);
 };
 
 /**
@@ -1062,15 +1269,15 @@ const errorText = (key, value) =>
 
 /**
  * What a print set with `print`, `visit`, `minimizer` or `check` snapshots:
- * the code, or what the print throws, then what the minimizer returned beside
- * it (all of it under `minimizer`, else only non-empty reports), then what
- * `check` returns for the printer's result, then the `visit` log, then a
- * recording renderer's offers.
+ * the code, or what the print throws (`code`), then what the minimizer returned
+ * beside it (`minimizer`, all of it, else `reports`, only non-empty ones), then
+ * what `check` returns for the printer's result (`check`), then the `visit` log
+ * (`visits`), then a recording renderer's offers (`offers`).
  * @param {Printers} printers the language's printers
  * @param {string} dir the fixture's directory, which `minimizer.sourceMap` is read from
  * @param {string} source the fixture's input
  * @param {PrintOptionSet & { print?: string, visit?: VisitSpec | FixtureRef, minimizer?: MinimizerCall, check?: FixtureRef }} set the print set
- * @returns {Promise<string[]>} the values to snapshot, in order
+ * @returns {Promise<SnapshotEntry[]>} the values to snapshot, in order
  */
 const readPrint = async (printers, dir, source, set) => {
 	const { print = "process", visit, minimizer, check, ...rest } = set;
@@ -1111,8 +1318,10 @@ const readPrint = async (printers, dir, source, set) => {
 						).options
 					)
 				).extractComments;
-	/** @type {string[]} */
+	/** @type {SnapshotEntry[]} */
 	const values = [];
+	// The entry a throw stands in for: the code's until the check runs.
+	let step = "code";
 	try {
 		/** @type {{ code: string, [key: string]: EXPECTED_ANY }} */
 		let result;
@@ -1132,10 +1341,10 @@ const readPrint = async (printers, dir, source, set) => {
 					? processor.process(source, options)
 					: await processor.processAsync(source, options);
 		}
-		values.push(result.code);
+		values.push(["code", result.code]);
 		if (minimizer !== undefined) {
 			const { code, ...returned } = result;
-			values.push(JSON.stringify(returned, errorText));
+			values.push(["minimizer", JSON.stringify(returned, errorText)]);
 		} else {
 			/** @type {string[]} */
 			const reported = [];
@@ -1145,23 +1354,48 @@ const readPrint = async (printers, dir, source, set) => {
 					reported.push(`${key}: ${list.map(reportText).join(" | ")}`);
 				}
 			}
-			if (reported.length > 0) values.push(reported.join("\n"));
+			values.push(["reports", reported.join("\n")]);
 		}
 		if (checks !== undefined) {
-			values.push(summaryText(checks(result, { source, spec: set })));
+			step = "check";
+			values.push([
+				"check",
+				summaryText(checks(result, { source, spec: set }))
+			]);
 		}
 	} catch (err) {
-		values.push(
+		values.push([
+			step,
 			isStackOverflow(err)
 				? OVERFLOW
 				: `throws: ${/** @type {Error} */ (err).message}`
-		);
+		]);
 	}
-	if (visitors !== undefined) values.push(visits.join("\n"));
-	if (log !== undefined) values.push(log.join(" "));
-	return values.map((value) =>
+	if (visitors !== undefined) values.push(["visits", visits.join("\n")]);
+	if (log !== undefined) values.push(["offers", log.join(" ")]);
+	return values.map(([label, value]) => [
+		label,
 		generated.has(source) ? snapshotOf(source, value) : snapshotText(value)
-	);
+	]);
+};
+
+/**
+ * Snapshots each of a test's values under its label, leaving an empty one
+ * out: an entry's key names what it holds, and a missing one reads as empty.
+ * @see TESTING_DOCS.md#snapshot-entries for what each label holds
+ * @param {SnapshotEntry[]} entries the labeled values, in order
+ * @returns {void}
+ */
+const snapshotEntries = (entries) => {
+	// Read off the global Jest sets, as the tooling loads this file outside it.
+	const { expect } =
+		/** @type {{ expect: typeof import("@jest/globals").expect }} */ (
+			/** @type {unknown} */ (globalThis)
+		);
+
+	for (const [label, value] of entries) {
+		if (value !== "") expect(value).toMatchSnapshot(label);
+	}
 };
 
 module.exports = {
@@ -1169,17 +1403,21 @@ module.exports = {
 	INVARIANT_BUDGET,
 	OVERFLOW,
 	answerOf,
+	commentText,
 	declaresPrint,
 	enumValue,
 	fixture,
 	fixtures,
 	isStackOverflow,
+	markupTokenLine,
 	printOptions,
 	readPrint,
 	readRun,
+	snapshotEntries,
 	snapshotOf,
 	snapshotOfPieces,
 	snapshotText,
+	tokenText,
 	treeLines,
 	unexplained,
 	unlessOverflow,

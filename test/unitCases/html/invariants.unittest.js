@@ -12,12 +12,15 @@ const {
 	answerOf,
 	declaresPrint,
 	fixtures,
+	markupTokenLine,
 	printOptions,
 	readPrint,
 	readRun,
+	snapshotEntries,
 	snapshotOf,
 	snapshotOfPieces,
 	snapshotText,
+	tokenText,
 	treeLines,
 	unexplained,
 	unlessOverflow,
@@ -51,21 +54,6 @@ const syntax = require("../../helpers/syntaxInvariants/html");
 /** @typedef {import("../../helpers/fixture").Printers} Printers */
 /** @typedef {import("../../helpers/syntaxInvariants/relations").Report} Report */
 
-/**
- * @param {string} kind the token kind, or the severity of a parse error
- * @param {number[]} ranges offset pairs, `-1` where a part is absent
- * @param {string=} suffix what follows the ranges
- * @returns {string} the token as the token line holds it
- */
-const tokenText = (kind, ranges, suffix = "") => {
-	/** @type {string[]} */
-	const pairs = [];
-	for (let i = 0; i < ranges.length; i += 2) {
-		pairs.push(`${ranges[i]},${ranges[i + 1]}`);
-	}
-	return `${kind}[${pairs.join("|")}]${suffix}`;
-};
-
 /** @type {Record<number, string>} */
 const QUOTE_TEXT = {
 	[parser.Quote.None]: "",
@@ -74,96 +62,26 @@ const QUOTE_TEXT = {
 };
 
 /**
- * Every callback the public HTML tokenizer makes, in call order, as one line:
- * each token's kind and offset ranges, then the offset it returns. Each
- * callback returns the offset the tokenizer would advance to without it.
+ * The HTML token line (`markupTokenLine`).
  * @param {string} source a document
  * @param {HtmlTokenCallbacks=} options what else the tokenizer is given, such as `fragmentContext`
  * @param {number=} pos where it starts reading
  * @returns {string} the token line
  */
-const tokenLine = (source, options, pos = 0) => {
-	/** @type {string[]} */
-	const out = [];
-	const end = parser.tokenize(source, pos, {
-		...options,
-		text: (input, start, end) => {
-			out.push(tokenText("text", [start, end]));
-			return end;
-		},
-		comment: (input, start, end, dataStart, dataEnd) => {
-			out.push(tokenText("comment", [start, end, dataStart, dataEnd]));
-			return end;
-		},
-		openTag: (input, start, end, nameStart, nameEnd, selfClosing) => {
-			out.push(
-				tokenText(
-					"open",
-					[start, end, nameStart, nameEnd],
-					selfClosing ? "/" : ""
-				)
-			);
-			return end;
-		},
-		closeTag: (input, start, end, nameStart, nameEnd) => {
-			out.push(tokenText("close", [start, end, nameStart, nameEnd]));
-			return end;
-		},
-		attribute: (input, nameStart, nameEnd, valueStart, valueEnd, quote) => {
-			out.push(
-				tokenText(
-					"attr",
-					[nameStart, nameEnd, valueStart, valueEnd],
-					QUOTE_TEXT[quote]
-				)
-			);
-			if (valueStart === -1) return nameEnd;
-			return quote === parser.Quote.None ? valueEnd : valueEnd + 1;
-		},
-		doctype: (
-			input,
-			start,
-			end,
-			nameStart,
-			nameEnd,
-			publicStart,
-			publicEnd,
-			systemStart,
-			systemEnd,
-			forceQuirks
-		) => {
-			out.push(
-				tokenText(
-					"doctype",
-					[
-						start,
-						end,
-						nameStart,
-						nameEnd,
-						publicStart,
-						publicEnd,
-						systemStart,
-						systemEnd
-					],
-					forceQuirks ? "!" : ""
-				)
-			);
-			return end;
-		},
-		parseError: (input, code, start, end, severity) => {
-			out.push(tokenText(severity, [start, end], `:${code}`));
-		}
+const tokenLine = (source, options, pos = 0) =>
+	markupTokenLine(source, {
+		tokenize: parser.tokenize,
+		quotes: QUOTE_TEXT,
+		options,
+		pos
 	});
-	out.push(`end=${end}`);
-	return out.join(" ");
-};
 
 /**
  * @param {(input: string) => unknown} read an attribute-value parser
  * @returns {ParseEntry} the entry, which reads the whole fixture as the value
  */
 const valueEntry = (read) => ({
-	read: (source) => [answerOf(() => JSON.stringify(read(source)))]
+	read: (source) => [["answer", answerOf(() => JSON.stringify(read(source)))]]
 });
 
 /**
@@ -184,9 +102,13 @@ const ENTRIES = {
 					errors.push(tokenText(severity, [start, end], `:${code}`));
 				}
 			});
-			const values = [serializeHtmlTree(document), errors.join(" ")];
+			/** @type {[string, string][]} */
+			const values = [
+				["tree", serializeHtmlTree(document)],
+				["errors", errors.join(" ")]
+			];
 			if (fields !== undefined) {
-				values.push(treeLines(parser, [document], fields));
+				values.push(["fields", treeLines(parser, [document], fields)]);
 			}
 			return values;
 		}
@@ -215,7 +137,7 @@ const ENTRIES = {
 					return answer;
 				};
 			}
-			return [tokenLine(source, given, pos)];
+			return [["tokens", tokenLine(source, given, pos)]];
 		}
 	},
 	parseSrcset: valueEntry(parseSrcset),
@@ -225,7 +147,7 @@ const ENTRIES = {
 	SourceProcessor: {
 		walks: true,
 		read: (source, options, log, { visit }) => [
-			walkLine(SourceProcessor, parser, source, options, visit)
+			["visits", walkLine(SourceProcessor, parser, source, options, visit)]
 		]
 	}
 };
@@ -263,7 +185,7 @@ describe("HTML syntax — invariants", () => {
 	} of all) {
 		describe(name, () => {
 			it("tokenizes", () => {
-				expect(snapshotOf(source, tokenLine(source))).toMatchSnapshot();
+				expect(snapshotOf(source, tokenLine(source))).toMatchSnapshot("tokens");
 			});
 
 			it("parses", () => {
@@ -274,46 +196,47 @@ describe("HTML syntax — invariants", () => {
 						errors.push(tokenText(severity, [start, end], `:${code}`));
 					}
 				});
-				expect(
-					snapshotOfPieces(source, (write) => {
-						let first = true;
-						writeHtmlTree(document, (depth, text) => {
-							write(first ? "| " : "\n| ");
-							first = false;
-							write(indentOf(depth));
-							write(text);
-						});
-					})
-				).toMatchSnapshot();
-				// The second entry, so the tree's stays as it was.
-				expect(snapshotOf(source, errors.join(" "))).toMatchSnapshot();
+				snapshotEntries([
+					[
+						"tree",
+						snapshotOfPieces(source, (write) => {
+							let first = true;
+							writeHtmlTree(document, (depth, text) => {
+								write(first ? "| " : "\n| ");
+								first = false;
+								write(indentOf(depth));
+								write(text);
+							});
+						})
+					],
+					["errors", snapshotOf(source, errors.join(" "))]
+				]);
 			});
 
 			it.each(options.map((one) => [JSON.stringify(one), one]))(
 				"prints %s",
 				async (_title, one) => {
 					if (declaresPrint(one)) {
-						for (const value of await readPrint(PRINTERS, dir, source, one)) {
-							expect(value).toMatchSnapshot();
-						}
+						snapshotEntries(await readPrint(PRINTERS, dir, source, one));
 						return;
 					}
 					const { options: given, log } = printOptions(one);
 					const { code } = /** @type {{ code: string }} */ (
 						new SourceProcessor().process(source, given)
 					);
-					expect(snapshotOf(source, snapshotText(code))).toMatchSnapshot();
-					if (log !== undefined) {
-						expect(snapshotOf(source, log.join(" "))).toMatchSnapshot();
-					}
+					snapshotEntries([
+						["code", snapshotOf(source, snapshotText(code))],
+						[
+							"offers",
+							log === undefined ? "" : snapshotOf(source, log.join(" "))
+						]
+					]);
 				}
 			);
 
 			for (const run of parses) {
 				it(`parses ${JSON.stringify(run)}`, () => {
-					for (const value of readRun(ENTRIES, source, run)) {
-						expect(value).toMatchSnapshot();
-					}
+					snapshotEntries(readRun(ENTRIES, source, run));
 				});
 			}
 

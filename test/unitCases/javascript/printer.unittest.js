@@ -1751,7 +1751,7 @@ describe("JavaScript minifier printing a SyntaxTree", () => {
 			);
 			expect(codes[0]).toContain("{x:1,");
 			expect(nameCache).toEqual({
-				props: { props: { $zFooBar: "x", $zBazQux: "o", $zOther: "p" } }
+				props: { props: { $zFooBar: "x", $zBazQux: "o", $zOther: "u" } }
 			});
 			expect(codes.map(runProgram)).toEqual(["1 2", "3 4"]);
 		});
@@ -1791,11 +1791,11 @@ describe("JavaScript minifier printing a SyntaxTree", () => {
 						mangle: { properties: {} },
 						nameCache: { props: { props: { zFoo: "x" } } }
 					},
-					"var o={o:1,l:2};console.log(o.o,o.l);"
+					"var o={o:1,u:2};console.log(o.o,o.u);"
 				],
 				[
 					{ mangle: { properties: true }, nameCache: { vars: {} } },
-					"var o={o:1,l:2};console.log(o.o,o.l);"
+					"var o={o:1,u:2};console.log(o.o,o.u);"
 				]
 			])) {
 				const { code } = minifyOnePass(source, { compress: {}, ...options });
@@ -2966,7 +2966,7 @@ describe("one-pass minify, family K round 6", () => {
 	it("should read a name a null check assigns as its optional chain", () => {
 		const source = fixture("javascript", "one-pass-K3-1");
 		const { code } = minifyOnePass(source, options);
-		// Babel's `(n=a.x)==null?void 0:n.y`, `===null||n===void 0` too; a `??` would leave `n` set and unread.
+		// Babel's `(n=a.x)==null?void 0:n.y`, `===null||n===void 0` too; `n` read nowhere else goes under `??` as well.
 		expect(code).toMatchSnapshot();
 		// Node 10 cannot parse the `?.` the output prints.
 		if (supportsOptionalChaining())

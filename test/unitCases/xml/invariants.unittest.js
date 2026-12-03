@@ -5,11 +5,14 @@ const { A, parseHtml } = require("../../../lib/html/syntax-parser");
 const {
 	declaresPrint,
 	fixtures,
+	markupTokenLine,
 	printOptions,
 	readPrint,
 	readRun,
+	snapshotEntries,
 	snapshotOf,
 	snapshotText,
+	tokenText,
 	treeLines,
 	unexplained,
 	unlessOverflow,
@@ -29,21 +32,6 @@ const syntax = require("../../helpers/syntaxInvariants/xml");
 /** @typedef {import("../../helpers/fixture").Printers} Printers */
 /** @typedef {import("../../helpers/syntaxInvariants/relations").Report} Report */
 
-/**
- * @param {string} kind the token kind, or the severity of a parse error
- * @param {number[]} ranges offset pairs, `-1` where a part is absent
- * @param {string=} suffix what follows the ranges
- * @returns {string} the token as the token line holds it
- */
-const tokenText = (kind, ranges, suffix = "") => {
-	/** @type {string[]} */
-	const pairs = [];
-	for (let i = 0; i < ranges.length; i += 2) {
-		pairs.push(`${ranges[i]},${ranges[i + 1]}`);
-	}
-	return `${kind}[${pairs.join("|")}]${suffix}`;
-};
-
 /** @type {Record<number, string>} */
 const QUOTE_TEXT = {
 	[parser.Quote.None]: "",
@@ -52,111 +40,19 @@ const QUOTE_TEXT = {
 };
 
 /**
- * Every callback the public XML tokenizer makes, in call order, as one line:
- * each token's kind and offset ranges, then the offset it returns. With `log`,
- * each call also writes the text it was handed, read off its own `input`.
+ * The XML token line (`markupTokenLine`).
  * @param {string} source a document
  * @param {number=} pos where it starts reading
  * @param {string[]=} log receives each call's kind and text
  * @returns {string} the token line
  */
-const tokenLine = (source, pos = 0, log = undefined) => {
-	/** @type {string[]} */
-	const out = [];
-	/**
-	 * @param {string} kind the callback
-	 * @param {string} input the text it was handed
-	 * @param {number} start where its token starts
-	 * @param {number} end where it ends
-	 * @returns {void}
-	 */
-	const record = (kind, input, start, end) => {
-		if (log !== undefined) {
-			log.push(`${kind} ${JSON.stringify(input.slice(start, end))}`);
-		}
-	};
-	const end = parser.tokenizeXml(source, pos, {
-		text: (input, start, end) => {
-			out.push(tokenText("text", [start, end]));
-			record("text", input, start, end);
-			return end;
-		},
-		comment: (input, start, end, dataStart, dataEnd) => {
-			out.push(tokenText("comment", [start, end, dataStart, dataEnd]));
-			record("comment", input, dataStart, dataEnd);
-			return end;
-		},
-		openTag: (input, start, end, nameStart, nameEnd, selfClosing) => {
-			out.push(
-				tokenText(
-					"open",
-					[start, end, nameStart, nameEnd],
-					selfClosing ? "/" : ""
-				)
-			);
-			record("open", input, nameStart, nameEnd);
-			return end;
-		},
-		closeTag: (input, start, end, nameStart, nameEnd) => {
-			out.push(tokenText("close", [start, end, nameStart, nameEnd]));
-			record("close", input, nameStart, nameEnd);
-			return end;
-		},
-		attribute: (input, nameStart, nameEnd, valueStart, valueEnd, quote) => {
-			out.push(
-				tokenText(
-					"attr",
-					[nameStart, nameEnd, valueStart, valueEnd],
-					QUOTE_TEXT[quote]
-				)
-			);
-			record("attr", input, nameStart, nameEnd);
-			if (valueStart !== -1) record("value", input, valueStart, valueEnd);
-			return valueEnd;
-		},
-		doctype: (
-			input,
-			start,
-			end,
-			nameStart,
-			nameEnd,
-			publicStart,
-			publicEnd,
-			systemStart,
-			systemEnd,
-			forceQuirks,
-			subsetStart = -1,
-			subsetEnd = -1
-		) => {
-			out.push(
-				tokenText(
-					"doctype",
-					[
-						start,
-						end,
-						nameStart,
-						nameEnd,
-						publicStart,
-						publicEnd,
-						systemStart,
-						systemEnd,
-						subsetStart,
-						subsetEnd
-					],
-					forceQuirks ? "!" : ""
-				)
-			);
-			record("doctype", input, start, end);
-			return end;
-		},
-		parseError: (input, code, start, end, severity) => {
-			out.push(tokenText(severity, [start, end], `:${code}`));
-			record(code, input, start, end);
-		}
+const tokenLine = (source, pos = 0, log = undefined) =>
+	markupTokenLine(source, {
+		tokenize: parser.tokenizeXml,
+		quotes: QUOTE_TEXT,
+		pos,
+		log
 	});
-	out.push(`end=${end}`);
-	return out.join(" ");
-};
 
 /**
  * The public entry points a fixture's `parse.json` may name, the document
@@ -178,9 +74,13 @@ const ENTRIES = {
 					errors.push(tokenText(severity, [start, end], `:${code}`));
 				}
 			});
-			const values = [materializedJson(A.children(document)), errors.join(" ")];
+			/** @type {[string, string][]} */
+			const values = [
+				["tree", materializedJson(A.children(document))],
+				["errors", errors.join(" ")]
+			];
 			if (fields !== undefined) {
-				values.push(treeLines(parser, [document], fields));
+				values.push(["fields", treeLines(parser, [document], fields)]);
 			}
 			return values;
 		}
@@ -188,18 +88,23 @@ const ENTRIES = {
 	tokenizeXml: {
 		records: true,
 		positions: true,
-		read: (source, options, log, { pos }) => [tokenLine(source, pos, log)]
+		read: (source, options, log, { pos }) => [
+			["tokens", tokenLine(source, pos, log)]
+		]
 	},
 	SourceProcessor: {
 		walks: true,
 		read: (source, options, log, { visit }) => [
-			walkLine(
-				SourceProcessor,
-				parser,
-				source,
-				{ ...options, xml: true },
-				visit
-			)
+			[
+				"visits",
+				walkLine(
+					SourceProcessor,
+					parser,
+					source,
+					{ ...options, xml: true },
+					visit
+				)
+			]
 		]
 	}
 };
@@ -237,7 +142,7 @@ describe("XML syntax — invariants", () => {
 	} of all) {
 		describe(name, () => {
 			it("tokenizes", () => {
-				expect(snapshotOf(source, tokenLine(source))).toMatchSnapshot();
+				expect(snapshotOf(source, tokenLine(source))).toMatchSnapshot("tokens");
 			});
 
 			it("parses", () => {
@@ -249,38 +154,36 @@ describe("XML syntax — invariants", () => {
 						errors.push(tokenText(severity, [start, end], `:${code}`));
 					}
 				});
-				expect(
-					snapshotOf(source, materializedJson(A.children(document)))
-				).toMatchSnapshot();
-				// The second entry, so the tree's stays as it was.
-				expect(snapshotOf(source, errors.join(" "))).toMatchSnapshot();
+				snapshotEntries([
+					["tree", snapshotOf(source, materializedJson(A.children(document)))],
+					["errors", snapshotOf(source, errors.join(" "))]
+				]);
 			});
 
 			it.each(options.map((one) => [JSON.stringify(one), one]))(
 				"prints %s",
 				async (_title, one) => {
 					if (declaresPrint(one)) {
-						for (const value of await readPrint(PRINTERS, dir, source, one)) {
-							expect(value).toMatchSnapshot();
-						}
+						snapshotEntries(await readPrint(PRINTERS, dir, source, one));
 						return;
 					}
 					const { options: given, log } = printOptions(one);
 					const { code } = /** @type {{ code: string }} */ (
 						new SourceProcessor().process(source, given)
 					);
-					expect(snapshotOf(source, snapshotText(code))).toMatchSnapshot();
-					if (log !== undefined) {
-						expect(snapshotOf(source, log.join(" "))).toMatchSnapshot();
-					}
+					snapshotEntries([
+						["code", snapshotOf(source, snapshotText(code))],
+						[
+							"offers",
+							log === undefined ? "" : snapshotOf(source, log.join(" "))
+						]
+					]);
 				}
 			);
 
 			for (const run of parses) {
 				it(`parses ${JSON.stringify(run)}`, () => {
-					for (const value of readRun(ENTRIES, source, run)) {
-						expect(value).toMatchSnapshot();
-					}
+					snapshotEntries(readRun(ENTRIES, source, run));
 				});
 			}
 

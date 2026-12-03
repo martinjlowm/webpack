@@ -4,13 +4,16 @@ const { SourceProcessor, parser } = require("../../lib/javascript/syntax");
 const {
 	OVERFLOW,
 	answerOf,
+	commentText,
 	declaresPrint,
 	fixtures,
 	printOptions,
 	readPrint,
 	readRun,
+	snapshotEntries,
 	snapshotOf,
 	snapshotText,
+	tokenText,
 	treeLines,
 	unexplained,
 	unlessOverflow,
@@ -75,12 +78,53 @@ const valueText = (value) => {
 const errorText = (severity, start, end, code) =>
 	code === "not-enough-stack-space"
 		? OVERFLOW
-		: `${severity}[${start},${end}]:${code}`;
+		: tokenText(severity, [start, end], `:${code}`);
+
+/**
+ * A comment as every language's token line holds it; `onComment` hands over
+ * its text without the delimiters, which locates the text in the source.
+ * @param {string} source what it was read from
+ * @param {boolean} block whether it is a block comment
+ * @param {string} text its text
+ * @param {number} start where it starts
+ * @param {number} end where it ends
+ * @returns {string} the entry
+ */
+const jsCommentText = (source, block, text, start, end) =>
+	block
+		? commentText(source, start, end, start + 2, start + 2 + text.length)
+		: commentText(source, start, end, end - text.length, end);
+
+/**
+ * Where a token's value sits inside its text, for the tokens whose value is a
+ * part of it: a string's text between its quotes, a regular expression's
+ * pattern, then its flags', and a private name's name after `#`.
+ * @param {import("../../lib/javascript/syntax-tokenizer").TokenType} type its type
+ * @param {unknown} value its value
+ * @param {number} start where it starts
+ * @param {number} end where it ends
+ * @returns {number[]} the value's offset pairs, or none
+ */
+const valueRange = (type, value, start, end) => {
+	const { tokTypes } = parser;
+	if (type === tokTypes.string) return [start + 1, end - 1];
+	if (type === tokTypes.privateId) return [start + 1, end];
+	if (type === tokTypes.regexp) {
+		const { flags } = /** @type {{ flags: string }} */ (value);
+		const flagsStart = end - flags.length;
+		return flags === ""
+			? [start + 1, flagsStart - 1]
+			: [start + 1, flagsStart - 1, flagsStart, end];
+	}
+	return [];
+};
 
 /**
  * Every token and comment the public JavaScript tokenizer reads, in order, as
- * one line: each one's type label and range, then its value where that is not
- * the text it spans, and the error that stops it.
+ * one line: each one's type label, range and its value's range, then its value
+ * where that is not the text it spans, and the error that stops it, then where
+ * reading stopped.
+ * @see TESTING_DOCS.md#token-lines for what each pair and flag of a token line means
  * @param {string} source a script or a module
  * @param {Partial<ParserOptions>} options what it is read as, over the latest grammar with a hashbang allowed
  * @returns {string} the token line
@@ -93,24 +137,38 @@ const tokenLine = (source, options) => {
 		allowHashBang: true,
 		...options,
 		onComment: (block, text, start, end) => {
-			out.push(`${block ? "block" : "line"}[${start},${end}]`);
+			out.push(jsCommentText(source, block, text, start, end));
 		}
 	});
 	try {
 		for (;;) {
 			const token = tokenizer.getToken();
 			const { type, value, start, end } = token;
+			if (type === parser.tokTypes.eof) {
+				out.push(`end=${end}`);
+				break;
+			}
 			out.push(
-				`${type.label}[${start},${end}]${
+				tokenText(
+					type.label,
+					[start, end, ...valueRange(type, value, start, end)],
 					value === undefined || String(value) === source.slice(start, end)
 						? ""
 						: `=${valueText(value)}`
-				}`
+				)
 			);
-			if (type === parser.tokTypes.eof) break;
 		}
 	} catch (err) {
-		out.push(`throws: ${/** @type {Error} */ (err).message}`);
+		const { message, pos, raisedAt } =
+			/** @type {Error & { pos?: number, raisedAt?: number }} */ (err);
+		if (pos === undefined || raisedAt === undefined) {
+			out.push(`throws: ${message}`);
+		} else {
+			out.push(
+				errorText("error", pos, raisedAt, parser.parseErrorCode(message))
+			);
+			out.push(`end=${pos}`);
+		}
 	}
 	return out.join(" ");
 };
@@ -125,17 +183,18 @@ const sourceTypeOf = (source) => {
 };
 
 /**
+ * @param {string} source what the run reads
  * @param {Partial<ParserOptions>} options the run's options
  * @param {string[] | undefined} log where `visit` writes each comment and token read
  * @returns {Partial<ParserOptions>} them, with recorders for both where there is a log
  */
-const recording = (options, log) =>
+const recording = (source, options, log) =>
 	log === undefined
 		? options
 		: {
 				...options,
 				onComment: (block, text, start, end) => {
-					log.push(`${block ? "block" : "line"}[${start},${end}]`);
+					log.push(jsCommentText(source, block, text, start, end));
 				},
 				onToken: (token) => {
 					log.push(`${token.type.label}[${token.start},${token.end}]`);
@@ -152,21 +211,27 @@ const ENTRIES = {
 	parse: {
 		records: true,
 		read: (source, options, log) => [
-			answerOf(() =>
-				treeText(
-					plain(
-						parse(
-							source,
-							/** @type {import("./javascriptParse").EstreeParseOptions} */ (
-								recording(
-									log === undefined ? options : { ...options, comments: false },
-									log
+			[
+				"tree",
+				answerOf(() =>
+					treeText(
+						plain(
+							parse(
+								source,
+								/** @type {import("./javascriptParse").EstreeParseOptions} */ (
+									recording(
+										source,
+										log === undefined
+											? options
+											: { ...options, comments: false },
+										log
+									)
 								)
-							)
-						).ast
+							).ast
+						)
 					)
 				)
-			)
+			]
 		]
 	},
 	// `fields` reads the program's node, from a second parse.
@@ -187,25 +252,32 @@ const ENTRIES = {
 					? "undefined"
 					: treeText(plain(parser.toEstreeObject(program)));
 			});
-			const values = [tree, errors.join(" ")];
+			/** @type {[string, string][]} */
+			const values = [
+				["tree", tree],
+				["errors", errors.join(" ")]
+			];
 			if (fields !== undefined) {
-				values.push(
+				values.push([
+					"fields",
 					answerOf(() => {
 						const program = parser.parseProgram(source, pos, options);
 						return program === undefined
 							? "undefined"
 							: treeLines(parser, [/** @type {number} */ (program)], fields);
 					})
-				);
+				]);
 			}
 			return values;
 		}
 	},
-	tokenizer: { read: (source, options) => [tokenLine(source, options)] },
+	tokenizer: {
+		read: (source, options) => [["tokens", tokenLine(source, options)]]
+	},
 	SourceProcessor: {
 		walks: true,
 		read: (source, options, log, { visit }) => [
-			walkLine(SourceProcessor, parser, source, options, visit)
+			["visits", walkLine(SourceProcessor, parser, source, options, visit)]
 		]
 	}
 };
@@ -274,7 +346,7 @@ const describeFixtures = (shard) => {
 							source,
 							tokenLine(source, { sourceType: sourceTypeOf(source) })
 						)
-					).toMatchSnapshot();
+					).toMatchSnapshot("tokens");
 				});
 
 				it("parses", () => {
@@ -282,7 +354,6 @@ const describeFixtures = (shard) => {
 					const tree = answerOf(() =>
 						treeText(plain(parse(source, { sourceType }).ast))
 					);
-					expect(snapshotOf(source, tree)).toMatchSnapshot();
 					/** @type {string[]} */
 					const errors = [];
 					parser.parseProgram(source, 0, {
@@ -291,11 +362,14 @@ const describeFixtures = (shard) => {
 							errors.push(errorText(severity, start, end, code));
 						}
 					});
-					// The second entry, so the tree's stays as it was.
-					expect(snapshotOf(source, errors.join(" "))).toMatchSnapshot();
+					/** @type {[string, string][]} */
+					const entries = [
+						["tree", snapshotOf(source, tree)],
+						["errors", snapshotOf(source, errors.join(" "))]
+					];
 					if (sourceType === "module") {
-						// Read as a script too, as most tests read one: a third entry,
-						// which says so alone where only `sourceType` differs.
+						// Read as a script too, as most tests read one, which says so
+						// alone where only `sourceType` differs.
 						const script = answerOf(() => {
 							const ast = /** @type {Record<string, unknown>} */ (
 								plain(parse(source, { sourceType: "script" }).ast)
@@ -304,17 +378,16 @@ const describeFixtures = (shard) => {
 								? "as the module"
 								: treeText(ast);
 						});
-						expect(snapshotOf(source, script)).toMatchSnapshot();
+						entries.push(["script", snapshotOf(source, script)]);
 					}
+					snapshotEntries(entries);
 				});
 
 				it.each(options.map((one) => [JSON.stringify(one), one]))(
 					"prints %s",
 					async (_title, one) => {
 						if (declaresPrint(one)) {
-							for (const value of await readPrint(PRINTERS, dir, source, one)) {
-								expect(value).toMatchSnapshot();
-							}
+							snapshotEntries(await readPrint(PRINTERS, dir, source, one));
 							return;
 						}
 						const { options: given, log } = printOptions(one);
@@ -324,18 +397,19 @@ const describeFixtures = (shard) => {
 									new SourceProcessor().process(source, given)
 								).code
 						);
-						expect(snapshotOf(source, snapshotText(code))).toMatchSnapshot();
-						if (log !== undefined) {
-							expect(snapshotOf(source, log.join(" "))).toMatchSnapshot();
-						}
+						snapshotEntries([
+							["code", snapshotOf(source, snapshotText(code))],
+							[
+								"offers",
+								log === undefined ? "" : snapshotOf(source, log.join(" "))
+							]
+						]);
 					}
 				);
 
 				for (const run of parses) {
 					it(`parses ${JSON.stringify(run)}`, () => {
-						for (const value of readRun(ENTRIES, source, run)) {
-							expect(value).toMatchSnapshot();
-						}
+						snapshotEntries(readRun(ENTRIES, source, run));
 					});
 				}
 
